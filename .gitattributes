@@ -1,0 +1,2 @@
+# Los CSV originales del caso se guardan tal cual (sin conversión de fin de línea)
+modulo1_diagnostico/data/raw/*.csv -text

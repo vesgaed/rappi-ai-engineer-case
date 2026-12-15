@@ -1,0 +1,13 @@
+# Probado con Python 3.14.11
+# Módulo 1: datos, análisis y geografía
+pandas==3.1.2
+numpy==2.5.5
+shapely==2.2.0
+matplotlib==3.11.2
+
+# Notebooks y tests
+ipykernel==7.4.0
+nbconvert==7.18.0
+pytest==9.2.0
+
+# Módulo 2 y 3: se agregan al implementarlos (cliente HTTP del clima, SDK del LLM, Telegram)

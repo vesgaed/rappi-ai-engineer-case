@@ -1,0 +1,15 @@
+zone_id,zone,latitude_center,longitude_center,area_km2,size_bucket,urban_profile,terrain_profile,elevation_rel_m,road_access_type,neighbor_zones,description
+901,Apodaca Centro,25.7879,-100.2054,70.32,Extensa (>40 km²),Industrial y logístico,Valle urbano,0,Red vial urbana,Escobedo | La Fe | MTY_Apodaca_Huinalá | San Nicolás,"Suburban municipality, industrial mix"
+908,Cumbres Poniente,25.78,-100.4261,90.45,Extensa (>40 km²),Residencial / mixto,Lomerío (80-150 m),80,Red vial urbana,Escobedo | Mitras Centro,"Residential west, newer developments (~80m above valley)"
+909,MTY_Guadalupe,25.6466,-100.1644,138.85,Extensa (>40 km²),Residencial / mixto,Valle urbano,0,Red vial urbana,Centro | La Fe | MTY_Apodaca_Huinalá,"Eastern municipality, mixed residential"
+919,Centro,25.6823,-100.3185,18.92,Mediana (15-40 km²),Comercial y oficinas,Valle urbano,0,Red vial urbana,Independencia | La Fe | MTY_Guadalupe | Mitras Centro | San Nicolás | San Pedro,Downtown Monterrey – high-density commercial/residential
+922,Santa Catarina,25.6884,-100.4615,58.63,Extensa (>40 km²),Residencial / mixto,Lomerío (80-150 m),150,Red vial urbana,Mitras Centro | San Pedro,"Western suburb, hilly terrain (~150m above valley)"
+928,San Nicolás,25.7411,-100.2848,49.95,Extensa (>40 km²),Residencial / mixto,Valle urbano,0,Red vial urbana,Apodaca Centro | Centro | Escobedo | La Fe | Mitras Centro,Large residential municipality
+939,San Pedro,25.6461,-100.3729,54.25,Extensa (>40 km²),Corporativo y residencial alto ticket,Lomerío (80-150 m),100,Red vial urbana,Centro | Independencia | Mitras Centro | Santa Catarina,"Affluent municipality, high average ticket (~100m above valley)"
+942,Santiago,25.4246,-100.1522,29.56,Mediana (15-40 km²),Rural / montaña,Montaña (~500 m),500,Acceso único por carretera,Carretera Nacional,Mountain/rural south – highway access only (~500m elevation)
+944,Carretera Nacional,25.5487,-100.232,52.22,Extensa (>40 km²),Corredor carretero comercial,Valle urbano,0,Corredor carretero,Santiago,"Highway corridor south – open roads, fast-food clusters"
+1369,MTY_Apodaca_Huinalá,25.7166,-100.1367,130.24,Extensa (>40 km²),Industrial y logístico,Valle urbano,0,Red vial urbana,Apodaca Centro | La Fe | MTY_Guadalupe,Industrial/logistics northern zone
+1370,Independencia,25.6583,-100.319,4.6,Compacta (<15 km²),Barrio popular de alta densidad,Valle urbano,0,Red vial urbana,Centro | San Pedro,"Working-class neighbourhood, high order density"
+1371,Mitras Centro,25.724,-100.3618,57.5,Extensa (>40 km²),Residencial / mixto,Valle urbano,0,Red vial urbana,Centro | Cumbres Poniente | Escobedo | San Nicolás | San Pedro | Santa Catarina,Traditional residential/commercial neighbourhood
+1372,Escobedo,25.8076,-100.3086,94.42,Extensa (>40 km²),Residencial / mixto,Valle urbano,0,Red vial urbana,Apodaca Centro | Cumbres Poniente | Mitras Centro | San Nicolás,Northern residential suburb
+1373,La Fe,25.7105,-100.254,39.35,Mediana (15-40 km²),Residencial / mixto,Valle urbano,0,Red vial urbana,Apodaca Centro | Centro | MTY_Apodaca_Huinalá | MTY_Guadalupe | San Nicolás,Eastern residential zone
