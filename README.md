@@ -8,6 +8,21 @@ Caso técnico AI Engineer: detectar con anticipación cuándo la lluvia va a des
 | 2. Motor de alertas con API de clima | 35% | Forecast de lluvia → riesgo por zona → incentivo recomendado | 🟢 Completado (`motor.py` + Open-Meteo + backtest + justificación) |
 | 3. Agente AI + Telegram | 40% | LLM redacta la alerta y la envía a Telegram | 🟢 Completado (`agente.py` + Anthropic/Ollama + guardrail + memoria + Telegram) |
 
+## Documentos para leer
+
+En este orden, si solo hay 15 minutos:
+
+| # | Documento | Qué contiene |
+|---|---|---|
+| 1 | [Presentación (PDF, 21 diapositivas)](docs/presentacion/presentacion_caso_ai_engineer.pdf) | El caso completo: problema, P1–P5, motor, dinero, demo, agente, arquitectura, decisiones y limitaciones |
+| 2 | [Resumen de hallazgos, Módulo 1 (PDF, 1 página)](modulo1_diagnostico/resumen_hallazgos.pdf) | Respuesta cuantificada a P1–P5 |
+| 3 | [Justificación de umbrales, Módulo 2 (PDF, 1 página)](modulo2_motor_alertas/justificacion_umbrales.pdf) | Cuándo alertar, cuánto pagar y cómo se validó |
+| 4 | [Agente y Telegram, Módulo 3](modulo3_agente_telegram/README.md) | Mensaje, uso del LLM con revisión de cifras, costo y configuración del bot |
+| 5 | [Arquitectura y modelo de datos](docs/arquitectura_y_modelo_datos.md) | Flujo entre módulos, modelo de datos y las tres preguntas de arquitectura del caso |
+
+Para profundizar: el [informe completo del Módulo 1](modulo1_diagnostico/informe_hallazgos_completo.pdf), los notebooks
+de `modulo1_diagnostico/` y, como adicional, la [arquitectura del simulador en vivo](docs/demo/arquitectura_demo.pdf).
+
 ## Estructura
 
 Sigue la estructura sugerida por el caso: un directorio por módulo y este README.
@@ -39,6 +54,7 @@ rappi-case/
 │   ├── src/                          # clima.py, reglas.py, deduplicacion.py
 │   └── tests/                        # tests unitarios y backtesting del motor
 ├── docs/
+│   ├── presentacion/                 # Presentación del caso en PDF (21 diapositivas)
 │   ├── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y preguntas de arquitectura del caso
 │   └── demo/                         # Adicional: arquitectura de la demo en vivo (MD + PDF con capturas)
 ├── modulo3_agente_telegram/          # Agente AI + integración Telegram
