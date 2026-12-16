@@ -150,6 +150,11 @@ class Simulacion:
 
     def _iniciar_ronda(self) -> None:
         self.ronda += 1
+        self._evaluar()
+
+    def _evaluar(self, motivo: str = "") -> None:
+        """Corre el motor sobre el pronóstico de ahora. Al inicio de cada hora y cada vez que se inyecta lluvia;
+        la memoria por evento evita repetir zonas ya avisadas."""
         ts_ref = self.reloj.strftime("%Y-%m-%d %H:%M")
         refs_hoy = aprendizaje.refs_con_creencias(self.refs, self.creencias)
         alertas = reglas.evaluar_pronostico(self.pronostico(), self.reloj, refs_hoy)
@@ -167,8 +172,8 @@ class Simulacion:
         lluvia_ahora = sorted({z for z in self.zonas for h in (1, 2, 3)
                                if self.lluvia_anunciada(z, self.reloj + pd.Timedelta(hours=h)) >= 0.5})
         contexto = f"lluvia anunciada en {len(lluvia_ahora)} zonas" if lluvia_ahora else "sin lluvia a la vista"
-        indicacion = (f"🧭 [SIMULACIÓN] Ronda {_hhmm(self.reloj)} · {contexto} · "
-                      f"{len(nuevas)} decisión(es)")
+        indicacion = (f"🧭 [SIMULACIÓN] {'Reevaluación' if motivo else 'Ronda'} {_hhmm(self.reloj)}"
+                      f"{' (' + motivo + ')' if motivo else ''} · {contexto} · {len(nuevas)} decisión(es)")
         if dedup.suprimidas:
             indicacion += f" · {len(dedup.suprimidas)} zona(s) ya avisada(s), sin repetir"
         self._publicar(indicacion, telegram=bool(nuevas), tipo="ronda")
@@ -273,6 +278,8 @@ class Simulacion:
         self.llega[(zona, ts)] = self.llega.get((zona, ts), True)
         self._publicar(f"🌧️ Lluvia inyectada: {prompts.nombre_visible(zona)} {mm:g} mm/h a las {_hhmm(ts)}",
                        telegram=False, tipo="evento")
+        if not self.terminada:   # el motor la evalúa ya: si cae en la hora siguiente, la ronda que viene no la vería
+            self._evaluar(f"lluvia inyectada en {prompts.nombre_visible(zona)}")
 
     def choque(self, zona: str, repartidores: float = 0.0, pedidos: float = 0.0) -> None:
         """Choque manual para la próxima hora solamente (en los datos, el desvío no persiste)."""
@@ -352,7 +359,8 @@ class Simulacion:
             self.marcador["mxn_gastados"] = round(self.marcador["mxn_gastados"] + costo, 1)
             self.marcador["falsas_alarmas_pagadas"] += sin["ratio"] < reglas.UMBRAL_RATIO_ALERTA
         fila = {"zona": zona, "hora": _hhmm(ts), "lluvia_mm": round(lluvia, 1), "ratio_con": con["ratio"],
-                "ratio_sin": sin["ratio"], "pedidos": con["pedidos"], "y": y, "extra": round(extra, 1), "costo": costo}
+                "ratio_sin": sin["ratio"], "pedidos": con["pedidos"], "rep_con": con["repartidores"],
+                "rep_sin": sin["repartidores"], "y": y, "extra": round(extra, 1), "costo": costo}
         self.resultados.append(fila)
         return fila
 
@@ -406,10 +414,12 @@ class Simulacion:
         for f in lineas[:6]:
             nombre = prompts.nombre_visible(f["zona"])
             if f["costo"]:
-                texto = (f"{nombre} · ratio {f['ratio_con']:.1f} con el pago · {f['ratio_sin']:.1f} sin actuar · "
+                texto = (f"{nombre} · {f['pedidos']:.0f} pedidos · con el pago {f['rep_con']:.0f} repartidores "
+                         f"(ratio {f['ratio_con']:.1f}) · sin actuar {f['rep_sin']:.0f} (ratio {f['ratio_sin']:.1f}) · "
                          f"costo {f['extra']:.0f} MXN × {f['pedidos']:.0f} pedidos")
             else:
-                texto = f"{nombre} · ratio {f['ratio_con']:.1f} sin pago extra ({f['lluvia_mm']:.1f} mm/h)"
+                texto = (f"{nombre} · {f['pedidos']:.0f} pedidos · {f['rep_con']:.0f} repartidores (ratio "
+                         f"{f['ratio_con']:.1f}) · sin pago extra ({f['lluvia_mm']:.1f} mm/h)")
             partes.append(texto)
         extra = f"\n… y {len(lineas) - 6} zonas más" if len(lineas) > 6 else ""
         self._publicar(f"📊 [SIMULACIÓN] Resultado {_hhmm(ts)}\n" + "\n".join(partes) + extra, tipo="resultado")

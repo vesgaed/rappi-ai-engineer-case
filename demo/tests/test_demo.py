@@ -89,9 +89,10 @@ def test_primera_ronda_da_la_misma_salida_2c_del_modulo2(refs, cal):
 # ---------------------------------------------------------------------------- decisiones y resultado
 def test_decision_cambia_el_resultado_solo_desde_aplicar_desde(refs, cal):
     sim = Simulacion(refs, cal, "libre", 7)
-    sim.inyectar_lluvia("Santiago", 7.0, 3)            # 14:00, visto desde las 11:00
-    sim.avanzar()                                        # ronda 12:00: la lluvia está a +2 h
-    d = next(d for d in sim.decisiones if d["zonas"] == ["Santiago"])
+    sim.inyectar_lluvia("Santiago", 7.0, 3)            # 14:00, visto desde las 11:00: pre-aviso al momento
+    assert any(d["zonas"] == ["Santiago"] and d["tipo"] == "PRE_ALERTA_MONITOREO" for d in sim.decisiones)
+    sim.avanzar(forzar=True)                             # ronda 12:00: la lluvia está a +2 h, pasa a acción
+    d = next(d for d in sim.decisiones if d["zonas"] == ["Santiago"] and d["tipo"] == "ACCION_INMEDIATA")
     assert d["alertas"][0]["aplicar_desde"] == "2026-12-15 14:00"
     sim.decidir(d["id"], "aprobar", "Ana")
     sim.avanzar()
@@ -375,3 +376,22 @@ def test_el_reloj_avanza_aunque_haya_decisiones_pendientes(demo):
     demo.tick()
     assert demo.sim.reloj == hora + pd.Timedelta(hours=1)
     assert all(d["estado"] == "sin_respuesta" for d in demo.sim.decisiones if d["ts_ref"].endswith("11:00"))
+
+
+def test_lluvia_inyectada_a_una_hora_se_evalua_al_momento(refs, cal):
+    sim = Simulacion(refs, cal, "libre", 7)
+    antes = len(sim.decisiones)
+    sim.inyectar_lluvia("Santiago", 8.0, 1)          # cae en la hora siguiente: la próxima ronda ya no la vería
+    assert len(sim.decisiones) > antes
+    assert any("Santiago" in d["zonas"] for d in sim.decisiones[antes:])
+    sim.inyectar_lluvia("Santiago", 8.0, 2)          # misma zona y evento: la memoria no repite
+    assert sum("Santiago" in d["zonas"] for d in sim.decisiones) == 1
+
+
+def test_resultado_muestra_pedidos_y_repartidores(refs, cal):
+    sim = Simulacion(refs, cal, "libre", 7)
+    sim.inyectar_lluvia("Santiago", 8.0, 1)
+    sim.avanzar(forzar=True)
+    fila = [f for f in sim.resultados if f["zona"] == "Santiago"][-1]
+    assert fila["pedidos"] > 0 and fila["rep_con"] > 0 and fila["rep_sin"] > 0
+    assert "repartidores" in sim.feed[-1]["texto"] or any("repartidores" in x["texto"] for x in sim.feed if x["tipo"] == "resultado")

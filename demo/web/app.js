@@ -87,7 +87,7 @@ function pintarMapa(e) {
     if (!g) continue;
     g.querySelector("path").setAttribute("fill", color(z.ultimo && z.ultimo.ratio_con));
     const maxLluvia = Math.max(...z.lluvia_proxima);
-    const etiqueta = [z.ultimo ? `ratio ${z.ultimo.ratio_con.toFixed(1)}` : "", maxLluvia >= 0.5 ? `🌧 ${maxLluvia} mm/h` : ""].filter(Boolean).join(" · ");
+    const etiqueta = [z.ultimo ? `${Math.round(z.ultimo.pedidos)} ped / ${Math.round(z.ultimo.rep_con)} rep · ratio ${z.ultimo.ratio_con.toFixed(1)}` : "", maxLluvia >= 0.5 ? `🌧 ${maxLluvia} mm/h` : ""].filter(Boolean).join(" · ");
     g.querySelector("text.lluvia").textContent = etiqueta;
     g.querySelector("title").textContent = `${z.nombre} (${z.nivel})${z.responsable ? ` · decide ${z.responsable}` : ""}\nLluvia +1/+2/+3 h: ${z.lluvia_proxima.join(" / ")} mm/h`;
   }
@@ -148,12 +148,13 @@ function pintarResultados(e) {
   tb.replaceChildren();
   const ultimaHora = e.resultados.length ? e.resultados[e.resultados.length - 1].hora : null;
   const filas = e.resultados.filter((f) => f.hora === ultimaHora && (f.lluvia_mm >= 0.5 || f.y)).sort((a, b) => b.ratio_sin - a.ratio_sin);
-  if (!filas.length) tb.append(el("tr", {}, el("td", { colspan: 6, class: "vacio" }, "Sin lluvia ni pagos en la última hora.")));
+  if (!filas.length) tb.append(el("tr", {}, el("td", { colspan: 7, class: "vacio" }, "Sin lluvia ni pagos en la última hora.")));
   for (const f of filas) {
     tb.append(el("tr", {},
       el("td", {}, f.zona.replace("MTY_", "").replaceAll("_", " ")), el("td", {}, f.hora), el("td", {}, `${f.lluvia_mm} mm/h`),
-      el("td", { class: f.ratio_con > 1.8 ? "sat" : f.ratio_con <= 1.2 ? "ok" : "" }, f.ratio_con.toFixed(2)),
-      el("td", { class: f.ratio_sin > 1.8 ? "sat" : "" }, f.ratio_sin.toFixed(2)),
+      el("td", {}, Math.round(f.pedidos)),
+      el("td", { class: f.ratio_con > 1.8 ? "sat" : f.ratio_con <= 1.2 ? "ok" : "" }, `${Math.round(f.rep_con)} · ratio ${f.ratio_con.toFixed(2)}`),
+      el("td", { class: f.ratio_sin > 1.8 ? "sat" : "" }, `${Math.round(f.rep_sin)} · ratio ${f.ratio_sin.toFixed(2)}`),
       el("td", {}, f.costo ? `${Math.round(f.costo).toLocaleString("es-MX")} MXN` : "—")));
   }
 }
