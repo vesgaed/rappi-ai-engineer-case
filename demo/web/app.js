@@ -118,7 +118,7 @@ function pintar(e) {
 function pintarDecisiones(e) {
   const cont = $("#decisiones");
   cont.replaceChildren();
-  $("#n-pendientes").textContent = e.pendientes ? `${e.pendientes} pendiente(s): el reloj espera` : "";
+  $("#n-pendientes").textContent = e.pendientes ? `${e.pendientes} pendiente(s): decide antes de que pase la hora` : "";
   const lista = [...e.decisiones].reverse().slice(0, 8);
   if (!lista.length) cont.append(el("p", { class: "vacio" }, "Todavía no hay decisiones. Cuando el motor vea riesgo, aparecerán aquí y en Telegram."));
   for (const d of lista) {

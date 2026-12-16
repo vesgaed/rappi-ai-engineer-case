@@ -192,7 +192,7 @@
       <li><b>Pronóstico.</b> Lluvia a +1, +2 y +3 h por zona: escenario + lo inyectado. El mundo decide si lo anunciado a 3 h llega o se cae.</li>
       <li><b>Motor.</b> El mismo <code>reglas.evaluar_pronostico</code> del Módulo 2, con lo que el sistema cree hoy, y la misma deduplicación (memoria propia de la simulación).</li>
       <li><b>Mensaje.</b> El mismo <code>renderizar_mensaje</code> del Módulo 3. Máximo 3 tarjetas por ronda; el resto en un consolidado.</li>
-      <li><b>Decisión.</b> El reloj espera. La primera pulsación gana, en el panel o en Telegram.</li>
+      <li><b>Decisión.</b> Hay hasta que pase la hora (30 s). La primera pulsación gana, en el panel o en Telegram; si nadie decide, cuenta como "no actuó".</li>
       <li><b>Resultado.</b> El mundo resuelve la hora con la decisión y sin ella, con el mismo ruido. El pago rige desde <code>aplicar_desde</code>, por máximo 3 horas.</li>
       <li><b>Aprendizaje.</b> Al cerrar cada tormenta, una actualización normal-normal por zona (Δ flota) y global (respuesta al pago).</li>
     </ol>

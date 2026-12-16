@@ -41,7 +41,7 @@ ngrok http 8080                                                          # compa
 
 1. Abre la URL, escribe tu nombre y pulsa **Entrar**.
 2. Cuando el motor vea riesgo, aparece una tarjeta por zona (máximo 3; el resto en un consolidado), igual a la que llega a
-   Telegram. El reloj se detiene hasta que alguien decide.
+   Telegram. Hay 30 s para decidir: al pasar la hora, lo que nadie decidió queda como "no actuó".
 3. Pulsa **Aprobar** o **No actuar**. En la hora siguiente verás el resultado dos veces: con tu decisión y si nadie hubiera
    actuado, con el mismo azar. Si el presentador lo habilita, también puedes **inyectar lluvia** en una zona.
 4. Al terminar, la **revelación** muestra lo que el mundo tenía oculto, lo que el sistema creía y cuánto bajó su incertidumbre (en una tarde, cada zona ve una tormenta: el aprendizaje acumulado se ve en Ciudad B).
@@ -55,7 +55,7 @@ bot responde "Esta zona la decide …".
 
 | Control | Qué hace |
 |---|---|
-| ▶ / ⏸ / ×2 | Reloj: una hora simulada cada 20 s (10 s en ×2). Con decisiones pendientes, se detiene sin límite |
+| ▶ / ⏸ / ×2 | Reloj: una hora simulada cada 30 s (15 s en ×2). No espera decisiones: lo pendiente queda como "no actuó" |
 | ⏭ Saltar | Pasa a la hora siguiente; lo pendiente queda como "no actuó" |
 | ⏹ Terminar | Cierra la simulación y muestra marcador y revelación |
 | Escenario + semilla + 🔁 | Reinicia. Misma semilla, mismo mundo |

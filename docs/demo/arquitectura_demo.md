@@ -52,7 +52,7 @@ Solo librería estándar para servidor, bot y simulación (más pandas, numpy y 
 
 ```mermaid
 sequenceDiagram
-    participant R as Reloj (20 s = 1 h)
+    participant R as Reloj (30 s = 1 h)
     participant S as Simulación
     participant M as Motor (Módulo 2)
     participant A as Redacción (Módulo 3)
@@ -64,7 +64,7 @@ sequenceDiagram
     M-->>S: alertas → evaluar_deduplicacion (memoria propia de la simulación)
     S->>A: máx. 3 tarjetas + 1 consolidado (LLM con guardrail o plantilla)
     A-->>T: tarjeta con botones [Aprobar de X a Y] [No actuar]
-    Note over R,T: el reloj se detiene hasta que alguien decide (o el presentador pulsa ⏭)
+    Note over R,T: hay 30 s para decidir; al pasar la hora, lo pendiente queda como no actuó
     T->>S: decisión (la primera pulsación gana)
     R->>W: resolver t+1 con la decisión y sin ella, mismo ruido
     W-->>S: ratio, pedidos, costo
@@ -198,7 +198,7 @@ la ronda siguiente: el motor recibe las tablas del Módulo 1 con el Δ flota y e
 | Mismo código | La primera ronda de `frente_sur` reproduce la salida 2c (55 → 62 MXN desde las 16:00) |
 | Decisiones | El pago cambia el resultado solo desde `aplicar_desde`; el contrafactual usa el mismo ruido; aprobar evita saturaciones con costo; un pronóstico que se cae no gasta |
 | Pagos | Un consolidado no paga pre-alertas; nunca hay dos pagos de la misma zona a la vez; el pago se renueva mientras sigue lloviendo |
-| Reglas de decisión | La primera pulsación gana; una zona asignada rechaza a otra persona; el reloj espera y ⏭ deja "no actuó" |
+| Reglas de decisión | La primera pulsación gana; una zona asignada rechaza a otra persona; el reloj no espera: al pasar la hora (o con ⏭) lo pendiente queda como "no actuó" |
 | Aprendizaje | Converge al valor del mundo; una tormenta larga no da confianza falsa; Δ zona solo aprende de horas sin pago y k solo de horas con pago, una vez por evento; el motor recibe lo aprendido sin mutar las tablas originales |
 | Ciudad B | Promedia muchas ciudades con banda p10–p90; el a priori ayuda en la parecida; en la distinta, los datos propios lo corrigen y el arranque deja de importar; "desde cuándo gana" excluye la tormenta 0 y los cruces que se revierten |
 | Bot | Tarjetas con botones (3 + consolidado); una sola aprobación; edición de la tarjeta; el token no aparece en lo enviado; una tarjeta de una sesión anterior no decide |

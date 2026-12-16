@@ -132,7 +132,7 @@ def test_primera_pulsacion_gana_y_zona_asignada(refs, cal):
     sim.asignar("Ana", d2["zonas"])
     with pytest.raises(ErrorDecision, match="la decide Ana"):
         sim.decidir(d2["id"], "aprobar", "Luis")
-    assert not sim.avanzar() and sim.pendientes()      # el reloj espera las decisiones
+    assert not sim.avanzar() and sim.pendientes()      # sin forzar, la simulación no cierra decisiones sola
     assert sim.avanzar(forzar=True)                    # ⏭: lo pendiente queda como no actuó
     assert all(d["estado"] != "pendiente" for d in sim.decisiones if d["ts_ref"].endswith("11:00"))
 
@@ -365,3 +365,13 @@ def test_servidor_rechaza_cuerpos_invalidos_sin_caerse(demo):
             con.close()
     finally:
         srv.shutdown()
+
+
+def test_el_reloj_avanza_aunque_haya_decisiones_pendientes(demo):
+    assert demo.sim.pendientes()                       # la tormenta del pico deja tarjetas a las 11:00
+    hora = demo.sim.reloj
+    demo.corriendo = True
+    demo.ultimo_avance -= servidor.SEGUNDOS_POR_HORA + 1
+    demo.tick()
+    assert demo.sim.reloj == hora + pd.Timedelta(hours=1)
+    assert all(d["estado"] == "sin_respuesta" for d in demo.sim.decisiones if d["ts_ref"].endswith("11:00"))

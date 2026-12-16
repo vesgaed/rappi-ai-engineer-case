@@ -46,7 +46,7 @@ from simulacion import ETIQUETA_OPCION, ErrorDecision, Simulacion
 logger = logging.getLogger("demo.servidor")
 WEB_DIR = _rutas.DEMO_DIR / "web"
 HERRAMIENTA = _rutas.DEMO_DIR / "herramienta_analisis" / "herramienta_analisis.html"
-SEGUNDOS_POR_HORA = 20
+SEGUNDOS_POR_HORA = 30
 MAX_REDACCIONES_LLM = 30
 ESPERA_INYECCION_S = 30
 MAX_CUERPO = 16_000
@@ -289,12 +289,12 @@ class Demo:
         with self.lock:
             if not self.bot:
                 self.sim.salidas.clear()
-            if not self.corriendo or self.sim.terminada or self.sim.pendientes() or not self.cola_vacia():
-                if self.sim.pendientes():
-                    self.ultimo_avance = time.monotonic()
+            # El reloj no espera decisiones: lo que nadie decide antes de que pase la hora queda como "no actuó".
+            # Solo espera a que salgan los mensajes de la ronda, para que panel y grupo no se desfasen.
+            if not self.corriendo or self.sim.terminada or not self.cola_vacia():
                 return
             if time.monotonic() - self.ultimo_avance >= SEGUNDOS_POR_HORA / self.velocidad:
-                self.sim.avanzar()
+                self.sim.avanzar(forzar=True)
                 self.ultimo_avance = time.monotonic()
                 if self.sim.terminada:
                     self.corriendo = False
@@ -314,8 +314,6 @@ class Demo:
             pendientes = e["pendientes"]
             if self.sim.terminada:
                 reloj = "terminada"
-            elif pendientes:
-                reloj = f"pausado: {pendientes} decisión(es)"
             elif not self.cola_vacia():
                 reloj = "enviando a Telegram"
             else:
@@ -324,7 +322,7 @@ class Demo:
             e.update({
                 "presentador": presentador,
                 "estado_reloj": reloj,
-                "segundos_para_avanzar": round(restante) if self.corriendo and not pendientes else None,
+                "segundos_para_avanzar": round(restante) if self.corriendo and not self.sim.terminada else None,
                 "velocidad": self.velocidad,
                 "permitir_inyeccion": self.permitir_inyeccion,
                 "telegram": self.bot.estado if self.bot else "apagado",
