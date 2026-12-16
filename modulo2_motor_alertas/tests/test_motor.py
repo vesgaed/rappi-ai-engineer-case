@@ -114,10 +114,13 @@ def test_calculo_exacto_earnings_x_a_y():
     assert len(alertas) == 1
     alerta = alertas[0]
     assert alerta["zona"] == "Santiago"
+    # Santiago es zona Crítica: con >= 2 mm/h el nivel mínimo es ALTO aunque el ratio quede en MEDIO.
     assert alerta["riesgo"] == "ALTO"
-    assert alerta["ratio_proyectado"] == pytest.approx(1.93, abs=0.05)
+    assert alerta["ratio_proyectado"] == pytest.approx(1.59, abs=0.01)
     assert alerta["earnings_actual_mxn"] == 55
-    assert alerta["earnings_recomendado_mxn"] == 64
+    assert alerta["earnings_recomendado_mxn"] == 61
+    # Con el pago recomendado el ratio vuelve a la banda saludable (1.2).
+    assert alerta["ratio_con_accion"] == pytest.approx(1.2, abs=0.03)
     assert alerta["zonas_secundarias"] == ["Carretera Nacional", "Santa Catarina"]
 
 
@@ -230,3 +233,66 @@ def test_escenarios_simulacion_y_lluvia_personalizada(tmp_path):
 
     parsed = clima.parsear_lluvia_personalizada("Santiago=0,7.2,0", zonas_validas={"Santiago", "Centro"})
     assert parsed == {"Santiago": {1: 0.0, 2: 7.2, 3: 0.0}}
+
+
+def test_formula_independiente_coincide_con_el_motor():
+    """Recalcula ratio y Y a mano desde las tablas del Módulo 1 y compara con el motor."""
+    refs = reglas.cargar_referencias()
+    base = refs.base_operativa.loc[("Santiago", 16, "Semana laboral")]
+    sens = refs.sensibilidad.loc["Santiago"]
+    tramo = refs.efecto_bin.loc["5-8"]
+    d_rt = (1 + sens["d_repartidores"]) * (1 + tramo["d_repartidores"]) / (1 + refs.d_rt_media) - 1
+    pedidos = base["pedidos_base"] * (1 + tramo["d_pedidos"])
+    ratio = pedidos / (base["repartidores_base"] * (1 + d_rt))
+    y = base["tarifa_base"] + (pedidos / (1.2 * base["repartidores_base"]) - 1 - d_rt) / refs.k
+    df = _construir_pronostico_base("2026-12-15 15:00", {"Santiago": {1: 7.2}})
+    alerta = reglas.evaluar_pronostico(df, pd.Timestamp("2026-12-15 15:00"), refs)[0]
+    assert alerta["ratio_proyectado"] == pytest.approx(ratio, abs=0.01)
+    assert alerta["earnings_recomendado_mxn"] == round(y)
+
+
+def test_pago_con_tope_historico_y_ratio_con_accion():
+    pron, ref = clima.obtener_pronostico_demo(escenario="tormenta_pico")
+    alertas = reglas.evaluar_pronostico(pron, ref)
+    santiago = next(a for a in alertas if a["zona"] == "Santiago")
+    assert (santiago["ratio_proyectado"], santiago["earnings_actual_mxn"], santiago["earnings_recomendado_mxn"]) == (3.95, 56, 97)
+    assert santiago["y_con_tope"] is True
+    assert santiago["ratio_con_accion"] > 1.2          # el tope no alcanza para llegar a 1.2
+    assert "máximo histórico" in santiago["accion_recomendada"]
+    assert len(alertas) == 8 and all(a["riesgo"] == "CRÍTICO" for a in alertas)
+
+
+def test_open_meteo_se_corre_una_hora():
+    """Open-Meteo marca a las 16:00 la lluvia de 15:00-16:00: el motor debe evaluarla como hora 15."""
+    catalogo = clima.cargar_centroides()
+
+    def fake_http_get(url: str, timeout: float = 10.0):
+        return [
+            {"latitude": float(r.latitude_center), "longitude": float(r.longitude_center),
+             "hourly": {"time": ["2026-12-15T15:00", "2026-12-15T16:00"],
+                        "precipitation": [0.0, 6.0 if r.zone == "Santiago" else 0.0]}}
+            for r in catalogo.itertuples()
+        ]
+
+    df, _ = clima.obtener_pronostico_open_meteo(catalogo=catalogo, http_get=fake_http_get)
+    santiago = df[(df["zone"] == "Santiago") & (df["precipitation_mm"] > 0)]
+    assert santiago["hour"].tolist() == [15]
+
+
+def test_hora_en_curso_es_accion_inmediata():
+    catalogo = clima.cargar_centroides()
+    ref = pd.Timestamp("2026-12-15 13:00")
+    filas = []
+    for row in catalogo.itertuples():
+        filas.append({"zone": row.zone, "timestamp": ref, "date": "2026-12-15", "hour": 13,
+                      "day_type": "Semana laboral", "precipitation_mm": 7.0 if row.zone == "Santiago" else 0.0})
+    alertas = reglas.evaluar_pronostico(pd.DataFrame(filas), ref)
+    assert [a["zona"] for a in alertas] == ["Santiago"]
+    assert alertas[0]["tipo_alerta"] == "ACCION_INMEDIATA" and alertas[0]["horizonte_horas"] == 0
+
+
+def test_zona_critica_con_lluvia_es_al_menos_alto():
+    assert reglas.clasificar_riesgo(1.40, "Crítica", 2.5) == "ALTO"
+    assert reglas.clasificar_riesgo(1.40, "Crítica", 1.0) == "MEDIO"
+    assert reglas.clasificar_riesgo(1.40, "Normal", 6.0) == "MEDIO"
+    assert reglas.clasificar_riesgo(2.50, "Normal", 6.0) == "CRÍTICO"

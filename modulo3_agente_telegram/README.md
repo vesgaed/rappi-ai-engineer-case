@@ -1,6 +1,6 @@
 # Módulo 3 — Agente AI con notificaciones Telegram (40%)
 
-> Implementado con arquitectura **Functional Core, Imperative Shell**, soporte multi-LLM local (`ollama`, `lmstudio`) y cloud (`gemini`, `openai`, `anthropic`, `groq`), *guardrail* numérico, respaldo determinista, memoria anti-duplicados, consolidación *anti-alert-fatigue* y resumen diario automático.
+> Implementado con arquitectura **Functional Core, Imperative Shell**, LLM vía API de Anthropic (`claude-opus-5-5` por defecto; el adaptador también acepta `ollama` en local), *guardrail* numérico, respaldo determinista, memoria anti-duplicados, consolidación *anti-alert-fatigue* y resumen diario automático.
 
 ## Componentes
 - `src/config.py`: configuración inmutable desde `.env` / entorno con auto-detección de proveedor LLM.

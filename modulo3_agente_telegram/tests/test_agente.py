@@ -355,3 +355,18 @@ def test_interfaz_web_endpoints_y_mapa_svg():
         servidor.shutdown()
         servidor.server_close()
         hilo.join(timeout=3)
+
+
+def test_peticion_anthropic_vigente_y_refusal():
+    cfg = config.construir_configuracion({"ANTHROPIC_API_KEY": "sk-ant-test"})
+    assert cfg.llm_provider == "anthropic" and cfg.llm_model == "claude-opus-5-5"
+    prompt = llm.MensajePrompt(system_prompt="s", user_prompt="u")
+    url, headers, payload = llm.construir_peticion_llm(prompt, "anthropic", cfg.llm_model, cfg.llm_api_key)
+    assert url.endswith("/v1/messages") and headers["x-api-key"] == "sk-ant-test"
+    assert "temperature" not in payload and payload["output_config"] == {"effort": "low"}
+    texto, t_in, t_out = llm.parsear_respuesta_llm(
+        {"content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "Hola"}],
+         "usage": {"input_tokens": 10, "output_tokens": 5}}, "anthropic")
+    assert (texto, t_in, t_out) == ("Hola", 10, 5)
+    with pytest.raises(llm.ErrorProveedorLLM):
+        llm.parsear_respuesta_llm({"stop_reason": "refusal", "content": []}, "anthropic")

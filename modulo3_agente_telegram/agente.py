@@ -11,6 +11,7 @@ Uso desde la raíz del repositorio (`repository/`):
 from __future__ import annotations
 
 import argparse
+import urllib.error
 import json
 import logging
 import sys
@@ -71,7 +72,7 @@ def _registrar_log_agente(
 def ejecutar_agente(
     modo: str = "vivo",
     fecha_historica: str | None = None,
-    escenario: str = "frente_sur",
+    escenario: str | None = None,
     hora_ref: str | None = None,
     lluvia_personalizada: str | dict | None = None,
     dry_run: bool | None = None,
@@ -217,7 +218,7 @@ def main() -> int:
         "--escenario",
         type=str,
         choices=sorted(ESCENARIOS_SIMULACION),
-        default="frente_sur",
+        default=None,
         help="Escenario predefinido de simulación operativa",
     )
     parser.add_argument("--hora-ref", type=str, default=None, help='Hora de referencia simulada ("YYYY-MM-DD HH:MM")')
@@ -249,6 +250,13 @@ def main() -> int:
         except ErrorTelegramAPI as exc:
             print(f"ERROR TELEGRAM: {exc}", file=sys.stderr)
             return 1
+        except urllib.error.HTTPError as exc:
+            print(
+                f"ERROR TELEGRAM: HTTP {exc.code}. Revisa TELEGRAM_BOT_TOKEN en .env: "
+                "debe tener la forma <número>:<clave>, tal como lo entrega @BotFather.",
+                file=sys.stderr,
+            )
+            return 1
 
     dry_run = False if args.enviar else args.dry_run
 
@@ -262,7 +270,7 @@ def main() -> int:
         print(f"[Resumen Diario | tg={tg.modo_envio}]\n{texto}")
         return 0
 
-    usa_simulacion = args.demo or args.escenario != "frente_sur" or args.lluvia is not None or args.hora_ref is not None
+    usa_simulacion = args.demo or args.escenario is not None or args.lluvia is not None or args.hora_ref is not None
     modo = "demo" if usa_simulacion else "vivo"
     resultado = ejecutar_agente(
         modo=modo,

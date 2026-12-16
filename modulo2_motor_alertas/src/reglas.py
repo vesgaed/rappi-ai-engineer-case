@@ -1,4 +1,17 @@
-"""Motor de decisión operacional conectado a las tablas puente del Módulo 1."""
+"""Motor de decisión: proyecta el ratio con lluvia y calcula el pago recomendado.
+
+Usa solo las tablas que exporta el Módulo 1 (data/insights). El modelo, en una línea por paso:
+
+    Δrt          = (1 + Δrt_zona) · (1 + Δrt_tramo) / (1 + Δrt_media) − 1
+    pedidos_proy = pedidos_base · (1 + Δped_tramo)
+    ratio_proy   = pedidos_proy / (repartidores_base · (1 + Δrt))
+    X            = tarifa_base (redondeada)
+    Y            = tarifa_base + (pedidos_proy / (1.2 · repartidores_base) − 1 − Δrt) / k
+    Y final      = entre X + 5 y 97 MXN
+
+La base es la hora seca pagada a tarifa base (sin recargo de pico), la misma condición en la que
+llovió sin bono. k es la respuesta de la flota a cada MXN extra, medida en horas con lluvia.
+"""
 
 from __future__ import annotations
 
@@ -15,15 +28,16 @@ MODULO1_SRC = MODULO1_DIR / "src"
 if str(MODULO1_SRC) not in sys.path:
     sys.path.insert(0, str(MODULO1_SRC))
 
-from metricas import CORTES_LLUVIA, ETIQUETAS_LLUVIA, SALUDABLE_MAX, UMBRAL_SATURACION  # noqa: E402
+from metricas import CORTES_LLUVIA, ETIQUETAS_LLUVIA, HORAS_PICO, SALUDABLE_MAX, UMBRAL_SATURACION  # noqa: E402
 
-HORAS_PICO = frozenset({12, 13, 14, 19, 20, 21})
-MIN_PEDIDOS_ALERTA = 3.0        # filtro anti-ruido de madrugada (trampa de las 3 AM en P1)
-UMBRAL_RATIO_ALERTA = 1.35      # por encima de 1.2 saludable con margen de confianza
-PRIMA_MIN_MXN = 5.0             # umbral de incentivo efectivo definido en P4
-PRIMA_MAX_MXN = 40.0            # cota superior dentro del soporte histórico de marzo
-FACTOR_RT_MIN = 0.15
+MIN_PEDIDOS_ALERTA = 3.0     # de madrugada un ratio alto con 1-2 pedidos es ruido (P1)
+UMBRAL_RATIO_ALERTA = 1.35   # backtest: 97 % de las saturaciones detectadas, 99 % de alertas con ratio real > 1.2
+UMBRAL_CRITICO = 2.4
+PRIMA_MIN_MXN = 5            # un bono menor no mueve la flota de forma medible (P4)
+EARNINGS_MAX_MXN = 97        # máximo pagado en el histórico: no se extrapola más allá
+LLUVIA_ZONA_CRITICA_MM = 2.0  # en zonas Críticas el modelo subestima: 12 de 16 horas-zona se saturaron
 
+# Lluvia mínima (mm/h) para evaluar, por sensibilidad de zona y franja (pico / valle).
 UMBRALES_LLUVIA_MM = {
     ("Crítica", True): 0.5,
     ("Crítica", False): 0.5,
@@ -39,136 +53,126 @@ logger = logging.getLogger("rappi.modulo2.reglas")
 
 
 class ErrorConfiguracionMotor(RuntimeError):
-    """Error cuando faltan las tablas puente o el catálogo del Módulo 1."""
+    """Faltan las tablas del Módulo 1."""
 
 
 @dataclass(frozen=True)
 class ReferenciasModulo1:
-    """Tablas puente exportadas por el Módulo 1 e indexadas para consulta rápida."""
+    """Tablas del Módulo 1 y los dos parámetros globales del modelo."""
 
     catalogo: pd.DataFrame
     base_operativa: pd.DataFrame
     efecto_bin: pd.DataFrame
     sensibilidad: pd.DataFrame
-    respuesta_earnings: pd.DataFrame
+    k: float            # Δrepartidores por cada MXN sobre la tarifa base
+    d_rt_media: float   # Δrepartidores medio con lluvia sin bono (normaliza zona × tramo)
 
 
 def cargar_referencias(modulo1_dir: Path = MODULO1_DIR) -> ReferenciasModulo1:
-    """Carga las tablas de processed/ e insights/ generadas por el Módulo 1."""
+    """Carga catálogo e insights del Módulo 1."""
     insights = modulo1_dir / "data" / "insights"
-    requeridos = [
-        modulo1_dir / "data" / "processed" / "zones_catalog_enriched.csv",
-        insights / "base_operativa_zona_hora.csv",
-        insights / "efecto_lluvia_zona_bin.csv",
-        insights / "sensibilidad_zona.csv",
-        insights / "respuesta_earnings.csv",
-    ]
-    faltantes = [str(r) for r in requeridos if not r.exists()]
+    rutas = {
+        "catalogo": modulo1_dir / "data" / "processed" / "zones_catalog_enriched.csv",
+        "base": insights / "base_operativa_zona_hora.csv",
+        "efecto": insights / "efecto_lluvia_bin.csv",
+        "sensibilidad": insights / "sensibilidad_zona.csv",
+        "respuesta": insights / "respuesta_earnings.csv",
+    }
+    faltantes = [str(r) for r in rutas.values() if not r.exists()]
     if faltantes:
         raise ErrorConfiguracionMotor(
             f"Faltan insumos del Módulo 1: {faltantes}. "
             "Ejecuta primero `python modulo1_diagnostico/src/etl.py` y el notebook 02."
         )
-    logger.debug("Referencias del Módulo 1 cargadas desde %s", modulo1_dir)
+    efecto = pd.read_csv(rutas["efecto"], dtype={"rain_bin": str})
+    respuesta = pd.read_csv(rutas["respuesta"])
+    # Media ponderada por horas-zona = media de Δrt en todas las horas con lluvia sin bono.
+    d_rt_media = float((efecto["d_repartidores"] * efecto["horas_zona"]).sum() / efecto["horas_zona"].sum())
     return ReferenciasModulo1(
-        catalogo=pd.read_csv(requeridos[0]).set_index("zone"),
-        base_operativa=pd.read_csv(requeridos[1]).set_index(["zone", "hour", "day_type"]),
-        efecto_bin=pd.read_csv(requeridos[2]).set_index(["zone", "rain_bin"]),
-        sensibilidad=pd.read_csv(requeridos[3]).set_index("zone"),
-        respuesta_earnings=pd.read_csv(requeridos[4]).set_index("zone"),
+        catalogo=pd.read_csv(rutas["catalogo"]).set_index("zone"),
+        base_operativa=pd.read_csv(rutas["base"]).set_index(["zone", "hour", "day_type"]),
+        efecto_bin=efecto.set_index("rain_bin"),
+        sensibilidad=pd.read_csv(rutas["sensibilidad"]).set_index("zone"),
+        k=float(respuesta["pendiente_rt_por_mxn"].iloc[0]),
+        d_rt_media=d_rt_media,
     )
 
 
 def asignar_rain_bin(precipitacion_mm: float) -> str:
-    """Clasifica mm/h usando exactamente los mismos cortes de metricas.py."""
+    """Tramo de lluvia con los mismos cortes del Módulo 1."""
     if precipitacion_mm <= 0:
         return "0"
-    etiqueta = pd.cut([precipitacion_mm], bins=CORTES_LLUVIA, labels=ETIQUETAS_LLUVIA)[0]
-    return str(etiqueta)
+    return str(pd.cut([precipitacion_mm], bins=CORTES_LLUVIA, labels=ETIQUETAS_LLUVIA)[0])
 
 
 def umbral_lluvia_zona(nivel_sensibilidad: str, hora: int) -> float:
-    """Devuelve el umbral mínimo de precipitación (mm/h) según sensibilidad y hora pico/valle."""
+    """Lluvia mínima (mm/h) para evaluar la zona a esa hora."""
     return UMBRALES_LLUVIA_MM[(nivel_sensibilidad, hora in HORAS_PICO)]
 
 
-def clasificar_riesgo(ratio_proy: float, pedidos_proy: float, hora: int) -> str:
-    """Clasifica el riesgo proyectado en BAJO / MEDIO / ALTO / CRÍTICO."""
-    if ratio_proy >= 2.40 or (hora in HORAS_PICO and ratio_proy >= 2.10 and pedidos_proy >= 15.0):
-        return "CRÍTICO"
-    if ratio_proy >= UMBRAL_SATURACION:
-        return "ALTO"
-    if ratio_proy >= UMBRAL_RATIO_ALERTA:
-        return "MEDIO"
-    return "BAJO"
+def clasificar_riesgo(ratio_proy: float, nivel_sensibilidad: str = "Normal", lluvia_mm: float = 0.0) -> str:
+    """BAJO < 1.35 ≤ MEDIO < 1.8 ≤ ALTO < 2.4 ≤ CRÍTICO; zona Crítica con ≥ 2 mm/h es al menos ALTO."""
+    if ratio_proy >= UMBRAL_CRITICO:
+        riesgo = "CRÍTICO"
+    elif ratio_proy >= UMBRAL_SATURACION:
+        riesgo = "ALTO"
+    elif ratio_proy >= UMBRAL_RATIO_ALERTA:
+        riesgo = "MEDIO"
+    else:
+        riesgo = "BAJO"
+    if nivel_sensibilidad == "Crítica" and lluvia_mm >= LLUVIA_ZONA_CRITICA_MM and ORDEN_RIESGO[riesgo] < 3:
+        riesgo = "ALTO"
+    return riesgo
 
 
-def calcular_earnings_recomendado(
-    earnings_ref: float,
-    ratio_base: float,
-    d_pedidos: float,
-    d_repartidores: float,
-    pendiente_rt_por_mxn: float,
-) -> tuple[int, int, float]:
-    """Calcula (X_actual, Y_recomendado, prima_mxn) para llevar el ratio proyectado a 1.2."""
-    d_rt_necesario = (ratio_base * (1.0 + d_pedidos)) / SALUDABLE_MAX - 1.0
-    prima_bruta = (d_rt_necesario - d_repartidores) / pendiente_rt_por_mxn
-    prima_acotada = min(PRIMA_MAX_MXN, max(PRIMA_MIN_MXN, prima_bruta))
-    x_actual = int(round(earnings_ref))
-    y_recomendado = max(x_actual + int(PRIMA_MIN_MXN), int(round(earnings_ref + prima_acotada)))
-    return x_actual, y_recomendado, round(float(prima_acotada), 2)
+def calcular_pago(pedidos_proy: float, rt_base: float, d_rt: float, tarifa_base: float, k: float) -> dict:
+    """Pago Y que lleva el ratio proyectado a 1.2, acotado entre X + 5 y el máximo histórico."""
+    x = int(round(tarifa_base))
+    y_calculado = tarifa_base + (pedidos_proy / (SALUDABLE_MAX * rt_base) - 1 - d_rt) / k
+    y = int(min(EARNINGS_MAX_MXN, max(x + PRIMA_MIN_MXN, round(y_calculado))))
+    ratio_con_accion = pedidos_proy / (rt_base * (1 + d_rt + k * (y - tarifa_base)))
+    return {
+        "earnings_actual_mxn": x,
+        "earnings_recomendado_mxn": y,
+        "prima_mxn": float(y - x),
+        "y_calculado_mxn": round(float(y_calculado), 1),
+        "y_con_tope": bool(y_calculado > EARNINGS_MAX_MXN),
+        "ratio_con_accion": round(float(ratio_con_accion), 2),
+    }
 
 
 def proyectar_hora(fila: pd.Series, refs: ReferenciasModulo1, horizonte_h: int) -> dict:
-    """Proyecta ratio, pedidos en riesgo, déficit RT y ajuste de earnings para una zona-hora."""
-    zona = fila["zone"]
-    hora = int(fila["hour"])
-    day_type = fila["day_type"]
+    """Proyecta una zona-hora: ratio, pedidos en riesgo, nivel y pago recomendado."""
+    zona, hora, day_type = fila["zone"], int(fila["hour"]), fila["day_type"]
     lluvia_mm = float(fila["precipitation_mm"])
-
     base = refs.base_operativa.loc[(zona, hora, day_type)]
     sens = refs.sensibilidad.loc[zona]
-    resp = refs.respuesta_earnings.loc[zona]
-
-    nivel_sens = str(sens["nivel_sensibilidad"])
-    umbral_mm = umbral_lluvia_zona(nivel_sens, hora)
+    nivel = str(sens["nivel_sensibilidad"])
     rain_bin = asignar_rain_bin(lluvia_mm)
 
-    if lluvia_mm <= 0:
-        d_pedidos, d_repartidores = 0.0, 0.0
+    if rain_bin == "0":
+        d_ped, d_rt = 0.0, 0.0
     else:
-        ef = refs.efecto_bin.loc[(zona, rain_bin)]
-        d_pedidos = float(ef["d_pedidos"])
-        d_repartidores = float(ef["d_repartidores"])
+        ef = refs.efecto_bin.loc[rain_bin]
+        d_ped = float(ef["d_pedidos"])
+        d_rt = (1 + float(sens["d_repartidores"])) * (1 + float(ef["d_repartidores"])) / (1 + refs.d_rt_media) - 1
 
     pedidos_base = float(base["pedidos_base"])
     rt_base = float(base["repartidores_base"])
-    ratio_base = float(base["ratio_base"])
-    earnings_ref = float(base["earnings_ref"])
+    tarifa_base = float(base["tarifa_base"])
+    pedidos_proy = pedidos_base * (1 + d_ped)
+    rt_proy = rt_base * (1 + d_rt)
+    ratio_proy = pedidos_proy / rt_proy if rt_proy > 0 else 0.0
 
-    pedidos_proy = pedidos_base * (1.0 + d_pedidos)
-    rt_proy = rt_base * max(FACTOR_RT_MIN, 1.0 + d_repartidores)
-    ratio_proy = (pedidos_proy / rt_proy) if pedidos_base > 0 and rt_proy > 0 else 0.0
-
+    riesgo = clasificar_riesgo(ratio_proy, nivel, lluvia_mm)
     dispara = (
-        lluvia_mm >= umbral_mm
+        lluvia_mm >= umbral_lluvia_zona(nivel, hora)
         and pedidos_proy >= MIN_PEDIDOS_ALERTA
-        and ratio_proy >= UMBRAL_RATIO_ALERTA
+        and riesgo != "BAJO"
     )
-    riesgo = clasificar_riesgo(ratio_proy, pedidos_proy, hora)
-
-    if dispara:
-        x_mxn, y_mxn, prima = calcular_earnings_recomendado(
-            earnings_ref=earnings_ref,
-            ratio_base=ratio_base,
-            d_pedidos=d_pedidos,
-            d_repartidores=d_repartidores,
-            pendiente_rt_por_mxn=float(resp["pendiente_rt_por_mxn"]),
-        )
-    else:
-        x_mxn = int(round(earnings_ref))
-        y_mxn = x_mxn
-        prima = 0.0
+    pago = calcular_pago(pedidos_proy, rt_base, d_rt, tarifa_base, refs.k)
+    if not dispara:
+        pago.update(earnings_recomendado_mxn=pago["earnings_actual_mxn"], prima_mxn=0.0)
 
     return {
         "zona": zona,
@@ -178,22 +182,19 @@ def proyectar_hora(fila: pd.Series, refs: ReferenciasModulo1, horizonte_h: int) 
         "horizonte_h": horizonte_h,
         "precipitation_mm": round(lluvia_mm, 2),
         "rain_bin": rain_bin,
-        "umbral_mm": umbral_mm,
-        "nivel_sensibilidad": nivel_sens,
-        "ratio_base": round(ratio_base, 2),
+        "nivel_sensibilidad": nivel,
+        "ratio_base": round(float(base["ratio_base"]), 2),
         "ratio_proyectado": round(ratio_proy, 2),
         "pedidos_proyectados": round(pedidos_proy, 1),
         "rt_proyectados": round(rt_proy, 1),
         "pedidos_en_riesgo_proy": round(max(0.0, pedidos_proy - SALUDABLE_MAX * rt_proy), 1),
         "deficit_rt_proy": round(max(0.0, pedidos_proy / SALUDABLE_MAX - rt_proy), 1),
-        "earnings_actual_mxn": x_mxn,
-        "earnings_recomendado_mxn": y_mxn,
-        "prima_mxn": prima,
         "riesgo": riesgo,
         "dispara": dispara,
+        **pago,
         "d_ratio_historico": round(float(sens["d_ratio"]), 2),
-        "d_pedidos_pct": round(d_pedidos * 100, 1),
-        "d_repartidores_pct": round(d_repartidores * 100, 1),
+        "d_pedidos_pct": round(d_ped * 100, 1),
+        "d_repartidores_pct": round(d_rt * 100, 1),
         "pct_saturadas_historico": round(float(sens["pct_saturadas_lluvia"]) * 100, 1),
     }
 
@@ -204,23 +205,85 @@ def seleccionar_zonas_secundarias(
     refs: ReferenciasModulo1,
     max_zonas: int = 2,
 ) -> list[str]:
-    """Prioriza zonas vecinas (y completa con las más vulnerables si hay < 2 vecinas directas)."""
-    vecinas_raw = str(refs.catalogo.loc[zona, "neighbor_zones"])
-    vecinas = [v.strip() for v in vecinas_raw.split("|") if v.strip() and v.strip() != zona]
+    """Zonas vecinas más comprometidas; si faltan, las más sensibles de la ciudad."""
+    vecinas = [v.strip() for v in str(refs.catalogo.loc[zona, "neighbor_zones"]).split("|")]
+    vecinas = [v for v in vecinas if v and v != zona]
 
-    def clave_orden(z: str) -> tuple[float, float]:
-        ratio_actual = proyecciones_por_zona.get(z, {}).get("ratio_proyectado", 0.0)
-        sens_hist = float(refs.sensibilidad.loc[z, "d_ratio"])
-        return (ratio_actual, sens_hist)
+    def clave(z: str) -> tuple[float, float]:
+        return (proyecciones_por_zona.get(z, {}).get("ratio_proyectado", 0.0), float(refs.sensibilidad.loc[z, "d_ratio"]))
 
-    ordenadas = sorted(vecinas, key=clave_orden, reverse=True)
+    ordenadas = sorted(vecinas, key=clave, reverse=True)
     if len(ordenadas) < max_zonas:
-        ranking_global = [
-            z for z in refs.sensibilidad.sort_values("d_ratio", ascending=False).index
-            if z != zona and z not in ordenadas
-        ]
-        ordenadas.extend(ranking_global[: max_zonas - len(ordenadas)])
+        resto = [z for z in refs.sensibilidad.sort_values("d_ratio", ascending=False).index if z != zona and z not in ordenadas]
+        ordenadas.extend(resto[: max_zonas - len(ordenadas)])
     return ordenadas[:max_zonas]
+
+
+def elegir_objetivo(proyecciones: list[dict]) -> dict | None:
+    """Elige la hora que manda en la alerta de una zona.
+
+    Horizonte 0-2 (la hora en curso y las dos siguientes) es acción inmediata;
+    horizonte 3 es pre-alerta. Dentro de la acción inmediata manda la hora con mayor ratio.
+    """
+    inmediatas = [p for p in proyecciones if p["horizonte_h"] <= 2 and p["dispara"]]
+    if inmediatas:
+        objetivo = max(inmediatas, key=lambda p: (p["ratio_proyectado"], p["precipitation_mm"]))
+        horizonte_max = max(p["horizonte_h"] for p in inmediatas)
+        ventana = {0: "en la hora en curso", 1: "en la próxima hora"}.get(horizonte_max, "en las próximas 2 horas")
+        lluvia = max(p["precipitation_mm"] for p in proyecciones if p["horizonte_h"] <= 2)
+        return {"proy": objetivo, "tipo": "ACCION_INMEDIATA", "ventana_texto": ventana,
+                "ventana_accion": "en los próximos 30 min", "lluvia": lluvia}
+    t3 = [p for p in proyecciones if p["horizonte_h"] == 3 and p["dispara"]]
+    if t3:
+        p = t3[0]
+        return {"proy": p, "tipo": "PRE_ALERTA_MONITOREO", "ventana_texto": "en 3 horas",
+                "ventana_accion": f"confirmar en 60 min (para las {p['hora']:02d}:00 h)",
+                "lluvia": p["precipitation_mm"]}
+    return None
+
+
+def construir_alerta(zona: str, eleccion: dict, secundarias: list[str]) -> dict:
+    """Arma el diccionario de alerta que consumen la deduplicación y el agente."""
+    p = eleccion["proy"]
+    x, y = p["earnings_actual_mxn"], p["earnings_recomendado_mxn"]
+    if eleccion["tipo"] == "ACCION_INMEDIATA":
+        accion = f"subir earnings de {x} a {y} MXN {eleccion['ventana_accion']}"
+    else:
+        accion = (f"pre-alerta (3h): mantener {x} MXN por ahora y preparar ajuste a {y} MXN "
+                  f"para las {p['hora']:02d}:00 h si persiste el pronóstico")
+    if p["y_con_tope"]:
+        accion += f"; aun con el máximo histórico el ratio queda en ~{p['ratio_con_accion']:.1f}"
+    return {
+        "zona": zona,
+        "nivel_sensibilidad": p["nivel_sensibilidad"],
+        "tipo_alerta": eleccion["tipo"],
+        "hora_objetivo": p["timestamp"].strftime("%Y-%m-%d %H:%M"),
+        "horizonte_horas": p["horizonte_h"],
+        "ventana_texto": eleccion["ventana_texto"],
+        "precipitacion_esperada_mm": round(eleccion["lluvia"], 1),
+        "rain_bin": p["rain_bin"],
+        "riesgo": p["riesgo"],
+        "ratio_base": p["ratio_base"],
+        "ratio_proyectado": p["ratio_proyectado"],
+        "ratio_con_accion": p["ratio_con_accion"],
+        "pedidos_proyectados": p["pedidos_proyectados"],
+        "pedidos_en_riesgo_proy": p["pedidos_en_riesgo_proy"],
+        "deficit_rt_proy": p["deficit_rt_proy"],
+        "earnings_actual_mxn": x,
+        "earnings_recomendado_mxn": y,
+        "y_con_tope": p["y_con_tope"],
+        "prima_mxn": p["prima_mxn"],
+        "accion_recomendada": accion,
+        "ventana_accion": eleccion["ventana_accion"],
+        "zonas_secundarias": secundarias,
+        "es_escalamiento": False,
+        "evidencia_historica": {
+            "d_ratio_historico": p["d_ratio_historico"],
+            "d_pedidos_pct": p["d_pedidos_pct"],
+            "d_repartidores_pct": p["d_repartidores_pct"],
+            "pct_saturadas_historico": p["pct_saturadas_historico"],
+        },
+    }
 
 
 def evaluar_pronostico(
@@ -228,90 +291,26 @@ def evaluar_pronostico(
     momento_ref: pd.Timestamp,
     refs: ReferenciasModulo1 | None = None,
 ) -> list[dict]:
-    """Evalúa las próximas 3 horas por zona y genera alertas accionables ordenadas por severidad."""
+    """Evalúa la hora en curso y las 3 siguientes por zona; devuelve alertas ordenadas por urgencia."""
     refs = refs if refs is not None else cargar_referencias()
     ref_hora = pd.Timestamp(momento_ref).floor("h")
 
     df = pronostico.copy()
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     df["horizonte_h"] = ((df["timestamp"] - ref_hora).dt.total_seconds() // 3600).astype(int)
-    ventana = df[df["horizonte_h"].isin([1, 2, 3])].sort_values(["zone", "horizonte_h"])
+    ventana = df[df["horizonte_h"].between(0, 3)].sort_values(["zone", "horizonte_h"])
 
-    proyecciones_zona: dict[str, list[dict]] = {}
-    peor_por_zona: dict[str, dict] = {}
+    por_zona: dict[str, list[dict]] = {}
     for row in ventana.to_dict(orient="records"):
         proy = proyectar_hora(pd.Series(row), refs, int(row["horizonte_h"]))
-        proyecciones_zona.setdefault(proy["zona"], []).append(proy)
-        prev = peor_por_zona.get(proy["zona"])
-        if prev is None or proy["ratio_proyectado"] > prev["ratio_proyectado"]:
-            peor_por_zona[proy["zona"]] = proy
+        por_zona.setdefault(proy["zona"], []).append(proy)
+    peor = {z: max(ps, key=lambda p: p["ratio_proyectado"]) for z, ps in por_zona.items()}
 
-    alertas: list[dict] = []
-    for zona, lista_proy in proyecciones_zona.items():
-        inmediatas = [p for p in lista_proy if p["horizonte_h"] in (1, 2) and p["dispara"]]
-        t3 = [p for p in lista_proy if p["horizonte_h"] == 3 and p["dispara"]]
+    alertas = []
+    for zona, proyecciones in por_zona.items():
+        eleccion = elegir_objetivo(proyecciones)
+        if eleccion:
+            alertas.append(construir_alerta(zona, eleccion, seleccionar_zonas_secundarias(zona, peor, refs)))
 
-        if inmediatas:
-            objetivo = max(inmediatas, key=lambda p: (p["ratio_proyectado"], p["precipitation_mm"]))
-            lluvia_max = max(p["precipitation_mm"] for p in lista_proy if p["horizonte_h"] in (1, 2))
-            tipo_alerta = "ACCION_INMEDIATA"
-            solo_h1 = len(inmediatas) == 1 and inmediatas[0]["horizonte_h"] == 1
-            ventana_txt = "en la próxima hora" if solo_h1 else "en las próximas 2 horas"
-            ventana_accion = "en los próximos 30 min"
-            accion = (
-                f"subir earnings de {objetivo['earnings_actual_mxn']} a "
-                f"{objetivo['earnings_recomendado_mxn']} MXN {ventana_accion}"
-            )
-        elif t3:
-            objetivo = t3[0]
-            lluvia_max = objetivo["precipitation_mm"]
-            tipo_alerta = "PRE_ALERTA_MONITOREO"
-            ventana_txt = "en 3 horas"
-            ventana_accion = f"confirmar en 60 min (para las {objetivo['hora']:02d}:00 h)"
-            accion = (
-                f"pre-alerta (3h): mantener {objetivo['earnings_actual_mxn']} MXN por ahora y "
-                f"preparar ajuste a {objetivo['earnings_recomendado_mxn']} MXN para las "
-                f"{objetivo['hora']:02d}:00 h si persiste el pronóstico"
-            )
-        else:
-            continue
-
-        secundarias = seleccionar_zonas_secundarias(zona, peor_por_zona, refs, max_zonas=2)
-        alertas.append({
-            "zona": zona,
-            "nivel_sensibilidad": objetivo["nivel_sensibilidad"],
-            "tipo_alerta": tipo_alerta,
-            "hora_objetivo": objetivo["timestamp"].strftime("%Y-%m-%d %H:%M"),
-            "horizonte_horas": objetivo["horizonte_h"],
-            "ventana_texto": ventana_txt,
-            "precipitacion_esperada_mm": round(lluvia_max, 1),
-            "rain_bin": objetivo["rain_bin"],
-            "riesgo": objetivo["riesgo"],
-            "ratio_base": objetivo["ratio_base"],
-            "ratio_proyectado": objetivo["ratio_proyectado"],
-            "pedidos_proyectados": objetivo["pedidos_proyectados"],
-            "pedidos_en_riesgo_proy": objetivo["pedidos_en_riesgo_proy"],
-            "deficit_rt_proy": objetivo["deficit_rt_proy"],
-            "earnings_actual_mxn": objetivo["earnings_actual_mxn"],
-            "earnings_recomendado_mxn": objetivo["earnings_recomendado_mxn"],
-            "prima_mxn": objetivo["prima_mxn"],
-            "accion_recomendada": accion,
-            "ventana_accion": ventana_accion,
-            "zonas_secundarias": secundarias,
-            "es_escalamiento": False,
-            "evidencia_historica": {
-                "d_ratio_historico": objetivo["d_ratio_historico"],
-                "d_pedidos_pct": objetivo["d_pedidos_pct"],
-                "d_repartidores_pct": objetivo["d_repartidores_pct"],
-                "pct_saturadas_historico": objetivo["pct_saturadas_historico"],
-            },
-        })
-
-    alertas.sort(
-        key=lambda a: (
-            0 if a["tipo_alerta"] == "ACCION_INMEDIATA" else 1,
-            -ORDEN_RIESGO[a["riesgo"]],
-            -a["ratio_proyectado"],
-        )
-    )
+    alertas.sort(key=lambda a: (a["tipo_alerta"] != "ACCION_INMEDIATA", -ORDEN_RIESGO[a["riesgo"]], -a["ratio_proyectado"]))
     return alertas

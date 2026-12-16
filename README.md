@@ -92,21 +92,14 @@ python simulador_operacion.py ciclo --dry-run --sin-llm
 python interfaz_web.py --abrir          # abre http://127.0.0.1:8050 en el navegador
 ```
 
-### Ejecutar con LLM 100% Local (Ollama — $0 USD)
-1. Instala Ollama en Windows (`winget install Ollama.Ollama`) y descarga un modelo ligero ideal para CPU/16 GB RAM:
-   ```bash
-   ollama pull qwen2.5:3b
-   ```
-2. En `repository/.env` (copiado desde `.env.example`):
-   ```ini
-   LLM_PROVIDER=ollama
-   LLM_MODEL=qwen2.5:3b
-   LLM_BASE_URL=http://127.0.0.1:11434/v1/chat/completions
-   ```
-3. Verifica la conexión local sin gastar tokens:
+### Configurar el LLM (API de Anthropic) y Telegram
+1. Copia `.env.example` como `.env` (en `repository/`) y completa `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. El modelo por defecto es `claude-opus-5-5`; se cambia con `LLM_MODEL`.
+2. Verifica ambos servicios antes de la demo (la verificación del LLM hace una llamada mínima real):
    ```bash
    python modulo3_agente_telegram/agente.py --verificar-llm
+   python modulo3_agente_telegram/agente.py --verificar-telegram
    ```
+3. Sin key, o si la API falla, el agente envía la alerta redactada con plantilla (`--sin-llm` fuerza ese modo).
 
 Variables de entorno (módulos 2 y 3): copiar `.env.example` a `.env` y completar.
 
@@ -133,14 +126,13 @@ El ETL **se detiene** si falla un control crítico (duplicados, vacíos, negativ
 ## Costo estimado de API
 
 - **Open-Meteo (Módulo 2) y Telegram Bot API (Módulo 3):** **$0.00 USD** (gratuitos para el volumen del caso).
-- **LLM (Módulo 3):** cada alerta consume ~`420` tokens de entrada + ~`95` tokens de salida (`~515` tokens totales):
+- **LLM (Módulo 3):** API de Anthropic. Cada alerta envía ~`450` tokens de entrada y recibe ~`100` de texto más el razonamiento interno del modelo (con `effort: low`, del orden de cientos de tokens). Estimación por alerta, a confirmar con `--verificar-llm` y los logs:
 
-| Proveedor / Modelo | Costo por alerta | 150 alertas/mes (operación intensa) | Notas |
+| Modelo | Precio (entrada / salida por 1M tokens) | Costo por alerta (estimado) | 150 alertas/mes |
 |---|---|---|---|
-| **Google Gemini (`gemini-2.0-flash`)** *(recomendado)* | **`~$0.00008 USD`** | `~$0.012 USD/mes` | Mínimo costo y latencia |
-| **OpenAI (`gpt-4o-mini`)** | **`~$0.00012 USD`** | `~$0.018 USD/mes` | Excelente relación costo/calidad |
-| **Anthropic (`claude-3-5-haiku-latest`)** | **`~$0.00072 USD`** | `~$0.11 USD/mes` | Muy estable en formato |
-| **OpenAI (`gpt-4o`)** | **`~$0.0020 USD`** | `~$0.30 USD/mes` | Mayor costo; innecesario para alertas cortas |
-| **Plantilla determinista (`--sin-llm` / fallback)** | **`$0.00 USD`** | `$0.00 USD` | Respaldo automático ante fallos o sin API key |
+| **`claude-opus-5-5`** *(por defecto)* | $4 / $20 | ~`$0.007 USD` | ~`$1.0 USD` |
+| `claude-sonnet-5-5` | $2 / $10 | ~`$0.004 USD` | ~`$0.5 USD` |
+| `claude-haiku-5-5` | $0.10 / $0.50 | ~`$0.0002 USD` | ~`$0.03 USD` |
+| Plantilla (`--sin-llm` o respaldo) | — | `$0` | `$0` |
 
 Ver arquitectura completa, principios de programación funcional y Modelo Entidad-Relación (ERD) en [docs/arquitectura_y_modelo_datos.md](docs/arquitectura_y_modelo_datos.md).

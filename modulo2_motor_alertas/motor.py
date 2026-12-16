@@ -32,10 +32,13 @@ from deduplicacion import filtrar_y_registrar_alertas  # noqa: E402
 from reglas import cargar_referencias, evaluar_pronostico  # noqa: E402
 
 
+ESCENARIO_DEMO = "tormenta_pico"   # escenario principal de la demo
+
+
 def ejecutar_motor(
     modo: str = "vivo",
     fecha_historica: str | None = None,
-    escenario: str = "frente_sur",
+    escenario: str | None = None,
     hora_ref: str | None = None,
     lluvia_personalizada: str | dict | None = None,
     ventana_dedup_horas: float = 3.0,
@@ -49,10 +52,10 @@ def ejecutar_motor(
     if fecha_historica is not None:
         pronostico, momento_ref = obtener_pronostico_historico(fecha_historica)
         fuente = f"historico ({fecha_historica})"
-    elif modo == "demo" or escenario != "frente_sur" or lluvia_personalizada is not None or hora_ref is not None:
+    elif modo == "demo" or escenario is not None or lluvia_personalizada is not None or hora_ref is not None:
         pronostico, momento_ref = obtener_pronostico_demo(
             momento_ref=hora_ref,
-            escenario=escenario,
+            escenario=escenario or ESCENARIO_DEMO,
             lluvia_personalizada=lluvia_personalizada,
         )
         fuente = str(pronostico["fuente"].iloc[0])
@@ -67,7 +70,7 @@ def ejecutar_motor(
 
     ref_hora = pd.Timestamp(momento_ref).floor("h")
     prox_3h = pronostico[
-        (pronostico["timestamp"] > ref_hora)
+        (pronostico["timestamp"] >= ref_hora)
         & (pronostico["timestamp"] <= ref_hora + pd.Timedelta(hours=3))
     ]
     lluvia_max_3h = float(prox_3h["precipitation_mm"].max()) if not prox_3h.empty else 0.0
@@ -149,8 +152,8 @@ def main() -> int:
         "--escenario",
         type=str,
         choices=sorted(ESCENARIOS_SIMULACION),
-        default="frente_sur",
-        help="Escenario predefinido de simulación operativa",
+        default=None,
+        help=f"Escenario simulado (con --demo sin escenario se usa {ESCENARIO_DEMO})",
     )
     parser.add_argument(
         "--hora-ref",
@@ -176,7 +179,7 @@ def main() -> int:
     parser.add_argument("--limpiar-estado", action="store_true", help="Reinicia el estado de deduplicación antes de correr")
     args = parser.parse_args()
 
-    usa_simulacion = args.demo or args.escenario != "frente_sur" or args.lluvia is not None or args.hora_ref is not None
+    usa_simulacion = args.demo or args.escenario is not None or args.lluvia is not None or args.hora_ref is not None
     modo = "demo" if usa_simulacion else "vivo"
     try:
         resultado = ejecutar_motor(

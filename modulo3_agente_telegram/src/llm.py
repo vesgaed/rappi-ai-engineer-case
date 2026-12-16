@@ -24,12 +24,13 @@ logger = logging.getLogger("rappi.modulo3.llm")
 
 # Precios aproximados por 1M tokens (USD)
 PRECIOS_USD_1M: dict[str, tuple[float, float]] = {
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-haiku-5-5": (0.10, 0.50),
     "gemini-2.0-flash": (0.10, 0.40),
     "gemini-2.5-flash": (0.15, 0.60),
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
-    "claude-3-5-haiku-latest": (0.80, 4.00),
-    "claude-3-7-sonnet-latest": (3.00, 15.00),
     "llama-3.3-70b-versatile": (0.59, 0.79),
 }
 
@@ -93,16 +94,22 @@ def construir_peticion_llm(
         return url, headers, payload
 
     if proveedor == "anthropic":
+        # Messages API. Los modelos Claude 5 siempre razonan antes de responder:
+        # effort "low" lo mantiene corto y max_tokens deja margen para ese razonamiento.
+        # temperature ya no se acepta en estos modelos. "fallbacks" reintenta en el
+        # servidor con otro modelo si el primero declina la petición.
         url = "https://api.anthropic.com/v1/messages"
         headers = {
             "Content-Type": "application/json",
             "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
+            "anthropic-beta": "server-side-fallback-2026-07-01",
         }
         payload = {
             "model": modelo,
-            "max_tokens": 260,
-            "temperature": 0.2,
+            "max_tokens": 2000,
+            "output_config": {"effort": "low"},
+            "fallbacks": "default",
             "system": prompt.system_prompt,
             "messages": [{"role": "user", "content": prompt.user_prompt}],
         }
@@ -132,6 +139,8 @@ def parsear_respuesta_llm(data: Mapping, proveedor: str) -> tuple[str, int, int]
         return texto, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
 
     if proveedor == "anthropic":
+        if data.get("stop_reason") == "refusal":
+            raise ErrorProveedorLLM("Claude declinó la petición (stop_reason=refusal)")
         content = data.get("content") or []
         texto = "".join(str(c.get("text", "")) for c in content if c.get("type") == "text").strip()
         usage = data.get("usage") or {}
@@ -153,8 +162,8 @@ def _http_get_json(url: str, timeout: float = 5.0) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def verificar_conexion_llm(config: ConfigAgente, http_get=None) -> dict:
-    """Verifica disponibilidad del proveedor LLM (local Ollama/LM Studio o cloud)."""
+def verificar_conexion_llm(config: ConfigAgente, http_get=None, http_post=None) -> dict:
+    """Verifica el proveedor LLM: lista modelos en local o hace una llamada mínima en la nube."""
     if not config.tiene_llm:
         return {
             "ok": False,
@@ -215,12 +224,29 @@ def verificar_conexion_llm(config: ConfigAgente, http_get=None) -> dict:
                 "detalle": str(exc),
             }
 
-    return {
-        "ok": True,
-        "proveedor": config.llm_provider,
-        "modelo_configurado": config.llm_model,
-        "modo": "cloud_api_key_presente",
-    }
+    # Proveedor en la nube: una llamada mínima real (cuesta una fracción de centavo)
+    # para comprobar key, modelo y red antes de la demo.
+    ping = MensajePrompt(system_prompt="Responde solo con la palabra OK.", user_prompt="ping")
+    try:
+        resp = invocar_llm(ping, config, http_post=http_post, reintentos=1)
+        return {
+            "ok": bool(resp.texto),
+            "proveedor": config.llm_provider,
+            "modelo_configurado": config.llm_model,
+            "respuesta": resp.texto[:40],
+            "latencia_ms": resp.latencia_ms,
+            "tokens_entrada": resp.tokens_entrada,
+            "tokens_salida": resp.tokens_salida,
+            "costo_usd": resp.costo_estimado_usd,
+        }
+    except ErrorProveedorLLM as exc:
+        return {
+            "ok": False,
+            "proveedor": config.llm_provider,
+            "modelo_configurado": config.llm_model,
+            "detalle": str(exc),
+            "sugerencia": "Revisa la key y el modelo en .env; sin LLM el agente usa la plantilla.",
+        }
 
 
 def invocar_llm(
@@ -234,7 +260,7 @@ def invocar_llm(
     if not config.tiene_llm:
         raise ErrorProveedorLLM("No hay credenciales LLM configuradas en .env o entorno")
 
-    timeout_eff = timeout if timeout is not None else (45.0 if config.es_llm_local else 15.0)
+    timeout_eff = timeout if timeout is not None else (45.0 if config.es_llm_local else 30.0)
     poster = http_post or _http_post_json
     url, headers, payload = construir_peticion_llm(
         prompt=prompt,
@@ -265,7 +291,11 @@ def invocar_llm(
         except urllib.error.HTTPError as exc:
             ultimo_error = exc
             if exc.code < 500 and exc.code != 429:
-                raise ErrorProveedorLLM(f"Error HTTP {exc.code} en LLM ({config.llm_provider})") from exc
+                try:
+                    detalle = exc.read().decode("utf-8", "replace")[:300]
+                except Exception:  # noqa: BLE001
+                    detalle = ""
+                raise ErrorProveedorLLM(f"Error HTTP {exc.code} en LLM ({config.llm_provider}): {detalle}") from exc
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ErrorProveedorLLM) as exc:
             ultimo_error = exc
         if intento < reintentos - 1:

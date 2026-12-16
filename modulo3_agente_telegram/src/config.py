@@ -15,7 +15,7 @@ MODELOS_DEFAULT = {
     "lmstudio": "local-model",
     "gemini": "gemini-2.0-flash",
     "openai": "gpt-4o-mini",
-    "anthropic": "claude-3-5-haiku-latest",
+    "anthropic": "claude-opus-5-5",
     "groq": "llama-3.3-70b-versatile",
 }
 PROVEEDORES_LOCALES = frozenset({"ollama", "lmstudio"})
@@ -88,9 +88,9 @@ def construir_configuracion(valores: Mapping[str, str]) -> ConfigAgente:
 
     if not api_key and not proveedor:
         for prov, var in (
+            ("anthropic", "ANTHROPIC_API_KEY"),
             ("gemini", "GEMINI_API_KEY"),
             ("openai", "OPENAI_API_KEY"),
-            ("anthropic", "ANTHROPIC_API_KEY"),
             ("groq", "GROQ_API_KEY"),
         ):
             candidata = valores.get(var, "").strip()
@@ -135,13 +135,14 @@ def cargar_configuracion(
     ruta_env: Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> ConfigAgente:
-    """Lee `.env` (si existe) y combina con variables de entorno (prioridad al entorno)."""
+    """Lee variables del entorno y del `.env`; el `.env` del proyecto tiene prioridad.
+
+    Así una key vieja definida en el sistema operativo no tapa la que se puso en `.env`.
+    """
     ruta_env = ruta_env or RUTA_ENV_DEFAULT
-    combinado: dict[str, str] = {}
-    if ruta_env.exists():
-        combinado.update(parsear_env_texto(ruta_env.read_text(encoding="utf-8")))
     env_actual = environ if environ is not None else os.environ
-    for k, v in env_actual.items():
-        if v:
-            combinado[k] = v
+    combinado: dict[str, str] = {k: v for k, v in env_actual.items() if v}
+    if ruta_env.exists():
+        desde_archivo = parsear_env_texto(ruta_env.read_text(encoding="utf-8"))
+        combinado.update({k: v for k, v in desde_archivo.items() if v})
     return construir_configuracion(combinado)

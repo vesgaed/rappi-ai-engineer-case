@@ -159,7 +159,9 @@ def obtener_pronostico_open_meteo(
         dist_grilla = round(_distancia_aprox_km(row.latitude_center, row.longitude_center, lat_api, lon_api), 2)
 
         for t_str, mm in zip(tiempos, precips):
-            ts = pd.Timestamp(t_str)
+            # Open-Meteo marca la lluvia acumulada en la hora PREVIA (https://open-meteo.com/en/docs):
+            # el valor de las 16:00 es la lluvia de 15:00 a 16:00. Restamos 1 h para alinearlo con HOUR.
+            ts = pd.Timestamp(t_str) - pd.Timedelta(hours=1)
             filas.append({
                 "zone": zona_wkt,
                 "timestamp": ts,
@@ -194,7 +196,7 @@ def obtener_pronostico_historico(
 
     ops = pd.read_csv(ruta_ops)
     ops["timestamp"] = pd.to_datetime(ops["date"]) + pd.to_timedelta(ops["hour"], unit="h")
-    ventana = ops[(ops["timestamp"] > ref_ts) & (ops["timestamp"] <= ref_ts + pd.Timedelta(hours=horas_adelante))].copy()
+    ventana = ops[(ops["timestamp"] >= ref_ts) & (ops["timestamp"] <= ref_ts + pd.Timedelta(hours=horas_adelante))].copy()
     if ventana.empty:
         raise ValueError(f"No hay datos históricos posteriores a {ref_ts} en {ruta_ops}")
 

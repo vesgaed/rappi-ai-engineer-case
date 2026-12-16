@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Mapping
 
 
@@ -38,6 +38,8 @@ class AlertaOperacional:
     ventana_texto: str = "en la próxima hora"
     rain_bin: str = "0-0.5"
     ratio_base: float = 1.0
+    ratio_con_accion: float = 0.0
+    y_con_tope: bool = False
     pedidos_proyectados: float = 0.0
     pedidos_en_riesgo_proy: float = 0.0
     deficit_rt_proy: float = 0.0
@@ -54,30 +56,7 @@ class AlertaOperacional:
         return data
 
     def with_escalamiento(self, es_escalamiento: bool) -> AlertaOperacional:
-        return AlertaOperacional(
-            zona=self.zona,
-            riesgo=self.riesgo,
-            tipo_alerta=self.tipo_alerta,
-            precipitacion_esperada_mm=self.precipitacion_esperada_mm,
-            ratio_proyectado=self.ratio_proyectado,
-            earnings_actual_mxn=self.earnings_actual_mxn,
-            earnings_recomendado_mxn=self.earnings_recomendado_mxn,
-            nivel_sensibilidad=self.nivel_sensibilidad,
-            hora_objetivo=self.hora_objetivo,
-            horizonte_horas=self.horizonte_horas,
-            ventana_texto=self.ventana_texto,
-            rain_bin=self.rain_bin,
-            ratio_base=self.ratio_base,
-            pedidos_proyectados=self.pedidos_proyectados,
-            pedidos_en_riesgo_proy=self.pedidos_en_riesgo_proy,
-            deficit_rt_proy=self.deficit_rt_proy,
-            prima_mxn=self.prima_mxn,
-            accion_recomendada=self.accion_recomendada,
-            ventana_accion=self.ventana_accion,
-            zonas_secundarias=self.zonas_secundarias,
-            es_escalamiento=es_escalamiento,
-            evidencia_historica=self.evidencia_historica,
-        )
+        return replace(self, es_escalamiento=es_escalamiento)
 
     @classmethod
     def from_dict(cls, data: Mapping) -> AlertaOperacional:
@@ -97,6 +76,8 @@ class AlertaOperacional:
             ventana_texto=str(data.get("ventana_texto", "en la próxima hora")),
             rain_bin=str(data.get("rain_bin", "0-0.5")),
             ratio_base=float(data.get("ratio_base", 1.0)),
+            ratio_con_accion=float(data.get("ratio_con_accion", 0.0)),
+            y_con_tope=bool(data.get("y_con_tope", False)),
             pedidos_proyectados=float(data.get("pedidos_proyectados", 0.0)),
             pedidos_en_riesgo_proy=float(data.get("pedidos_en_riesgo_proy", 0.0)),
             deficit_rt_proy=float(data.get("deficit_rt_proy", 0.0)),
