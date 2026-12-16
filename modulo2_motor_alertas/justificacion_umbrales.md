@@ -72,6 +72,8 @@ Y final    = entre X + 5 y 97 MXN
 
 - **Base comparable:** horas secas pagadas a tarifa base (≤ 62 MXN). Con el recargo de pico ninguna hora seca se saturó; compararse con ellas exageraba el efecto de la lluvia.
 - **k = 0.0278:** cada MXN sobre la tarifa base suma **2.78 % de la flota base** bajo lluvia. r = 0.92; intervalo de 90 % por evento: 2.44 a 2.99 %. Es estable entre zonas (0.026 a 0.030) y en horas secas (0.030 a 0.031).
+- **Por qué llevar a 1.2 y no quedarse corto:** en horas pico con lluvia ≥ 2 mm/h, pagar +5 a +20 MXN dejó el ratio en 1.87 y el 28 % de las horas saturadas (n=43); pagar más de +30 lo dejó en 1.18 con 0 % saturadas (n=45). Un monto "a medias" sigue saturando.
+- **El volumen cambia el gasto, no la eficiencia:** cada pedido llevado al rango sano cuesta 65–72 MXN, tenga la zona 16 o 54 pedidos por hora; lo que crece con el volumen es el total (~640 a ~2,230 MXN/h). Con pocos pedidos no se alerta (mínimo 3), y Y nunca busca bajar de 1.2, así que no se paga de más.
 - **Tope de 97 MXN:** es el máximo pagado en el histórico. Si Y lo toca, la alerta lo dice e informa el ratio que queda. Ejemplo: Santiago, 56 → 97 MXN, queda en ~1.3.
 - **Sesgo declarado:** en las lluvias sin bono se pagaron +2.1 MXN sobre la tarifa base, así que Y puede quedar ~2 MXN corto. Corregirlo no mejora el backtest (error 0.398 frente a 0.391).
 
