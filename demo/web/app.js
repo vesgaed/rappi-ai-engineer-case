@@ -111,6 +111,7 @@ function pintar(e) {
   pintarFeed(e);
   pintarRevelacion(e);
   pintarPresentador(e);
+  try { pintarGuia(e); } catch (err) { console.error(err); }
   const nombres = Object.keys(e.participantes);
   $("#participantes").textContent = nombres.length ? `Participantes: ${nombres.join(", ")}` : "";
 }
@@ -324,6 +325,203 @@ function graficoB(r) {
     + `Antes de datos: ${pp(cero.con_monterrey)} con Monterrey contra ${pp(cero.sin_informacion)} sin información. ${lectura} `
     + `Tras ${r.n_tormentas} tormentas: ${pp(ultimo.con_monterrey)} contra ${pp(ultimo.sin_informacion)}.`
     + ` ${r.nota}`;
+}
+
+
+// ------------------------------------------------------------------ demo guiada (una zona, la respuesta al caso)
+let zonaGuia = "Santiago";
+const hhmm = (ts) => String(ts || "").slice(11, 16);
+const horaNum = (t) => parseInt(String(t).slice(0, 2), 10);
+const r1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
+
+function avisoGuia(texto, error = false) {
+  const m = $("#gd-msg"); m.textContent = texto; m.className = "gd-msg" + (error ? " error" : "");
+}
+async function accionGuia(datos, ok) {
+  try { await accion(datos); avisoGuia(ok || ""); refrescar(); } catch (err) { avisoGuia(err.message, true); }
+}
+$("#gd-zona").addEventListener("change", () => { zonaGuia = $("#gd-zona").value; if (estado) pintarGuia(estado); });
+$("#gd-tormenta").addEventListener("click", () => accionGuia({ accion: "guia_tormenta", zona: zonaGuia, mm: 8 },
+  "Tormenta de 8 mm/h en 2 horas: el motor ya la evaluó."));
+$("#gd-siguiente").addEventListener("click", () => accionGuia({ accion: "saltar" }, "Pasó una hora."));
+$("#gd-falso").addEventListener("click", () => accionGuia({ accion: "guia_falso", zona: zonaGuia, mm: 6 },
+  "Pronóstico a 3 h que no se va a cumplir: mira que solo vigila."));
+$("#gd-reiniciar").addEventListener("click", () => accionGuia({ accion: "reiniciar", escenario: "libre" }, "Ciudad seca, 11:00."));
+
+function datosZona(e, z) {
+  const hist = (e.historial && e.historial[z]) || [];
+  const decs = e.decisiones.filter((d) => d.zonas.includes(z));
+  const dec = decs[decs.length - 1] || null;
+  const alerta = dec && dec.alerta_por_zona ? dec.alerta_por_zona[z] : null;
+  return { hist, dec, alerta, base: e.base_ahora ? e.base_ahora[z] : null, info: e.zonas.find((x) => x.zona === z) };
+}
+
+function pintarGuia(e) {
+  const sel = $("#gd-zona");
+  if (!sel.options.length) {
+    sel.replaceChildren(...e.zonas.map((z) => el("option", { value: z.zona }, z.nombre)));
+    if (!e.zonas.some((z) => z.zona === zonaGuia)) zonaGuia = e.zonas[0].zona;
+    sel.value = zonaGuia;
+  }
+  const d = datosZona(e, zonaGuia);
+  $("#gd-hora").textContent = e.hora;
+  $("#gd-zona-nombre").textContent = d.info ? d.info.nombre : zonaGuia;
+  $("#gd-tormenta").disabled = e.terminada;
+  $("#gd-siguiente").disabled = e.terminada;
+  pintarBotonesDecision(d.dec);
+  pintarBalanza(e, d);
+  pintarGrafico(e, d);
+  pintarPasos(e, d);
+  $("#gd-mensaje").textContent = d.dec ? d.dec.texto : "Todavía no hay alerta para esta zona. Pulsa 1 · Lanzar tormenta.";
+}
+
+function pintarBotonesDecision(dec) {
+  const cont = $("#gd-decision");
+  cont.replaceChildren();
+  if (dec && dec.estado === "pendiente") {
+    dec.opciones.forEach((op, i) => cont.append(el("button", {
+      class: ["aprobar", "aprobar_todas", "subir_ya"].includes(op) ? "aprobar" : "",
+      onclick: () => decidir(dec.id, op),
+    }, (i === 0 ? "2 · " : "") + (OPC[op] ? OPC[op](dec.resumen) : op))));
+  } else if (dec) {
+    cont.append(el("span", { class: "chip suave" }, `${ESTADO_OPC[dec.estado] || dec.estado}${dec.decidido_por ? " · " + dec.decidido_por : ""}`));
+  } else {
+    cont.append(el("button", { disabled: "disabled" }, "2 · Aprobar (espera la alerta)"));
+  }
+}
+
+function filaBalanza(etq, valor, max, clase) {
+  return el("div", { class: "bal-fila" }, el("span", {}, etq),
+    el("div", { class: "bal-barra" }, el("i", { class: clase, style: `width:${Math.max(1, Math.min(100, (valor / max) * 100))}%` })),
+    el("b", {}, Math.round(valor)));
+}
+function notaCapacidad(pedidos, rep, quien) {
+  const cap = rep * 1.2, dif = pedidos - cap, ratio = rep > 0 ? pedidos / rep : 0;
+  const estadoTxt = ratio > 1.8 ? "saturado" : ratio > 1.2 ? "en tensión" : ratio >= 0.9 ? "sano" : "sobra flota";
+  return el("p", { class: "bal-nota" }, `${quien}: ${Math.round(rep)} repartidores atienden sin saturarse ~${Math.round(cap)} pedidos → `,
+    el("b", { class: dif > 0.5 ? "sat" : "ok" }, dif > 0.5 ? `faltan ${Math.round(dif)} de capacidad` : "alcanza"),
+    ` · ratio ${r1(ratio)} (${estadoTxt})`);
+}
+function pintarBalanza(e, d) {
+  const cont = $("#gd-balanza");
+  cont.replaceChildren();
+  const bloques = [];
+  const f = d.hist.length ? d.hist[d.hist.length - 1] : null;
+  if (f && f.hora === e.hora) {
+    const dif = Math.abs(f.rep_con - f.rep_sin) > 0.05;
+    bloques.push({ titulo: `Ahora, ${f.hora} · lluvia ${f.lluvia_mm} mm/h${f.y ? ` · pago ${f.y} MXN` : ""}`, pedidos: f.pedidos,
+      caps: dif ? [["Con la decisión", f.rep_con, "b-cap-con"], ["Sin actuar", f.rep_sin, "b-cap-sin"]] : [["Flota", f.rep_con, "b-cap"]] });
+  } else if (d.base) {
+    bloques.push({ titulo: `Ahora, ${e.hora} · en seco, a tarifa base (${d.base.tarifa} MXN)`, pedidos: d.base.pedidos, caps: [["Flota", d.base.repartidores, "b-cap"]] });
+  }
+  const a = d.alerta;
+  if (a && horaNum(hhmm(a.hora_objetivo)) > horaNum(e.hora)) {
+    const p = a.pedidos_proyectados;
+    bloques.push({ titulo: `Proyección del motor para las ${hhmm(a.hora_objetivo)} · ${a.precipitacion_esperada_mm} mm/h`, pedidos: p,
+      caps: [["Sin actuar", p / a.ratio_proyectado, "b-cap-sin"], [`Con el pago (${a.earnings_actual_mxn} → ${a.earnings_recomendado_mxn} MXN)`, p / a.ratio_con_accion, "b-cap-con"]] });
+  }
+  if (!bloques.length) { cont.append(el("p", { class: "vacio" }, "Sin datos todavía.")); return; }
+  const max = Math.max(...bloques.flatMap((b) => [b.pedidos, ...b.caps.map((c) => c[1] * 1.2)])) * 1.05;
+  for (const b of bloques) {
+    const div = el("div", { class: "bal-bloque" }, el("h4", {}, b.titulo), filaBalanza("Pedidos", b.pedidos, max, "b-pedidos"));
+    for (const [etq, rep, clase] of b.caps) div.append(filaBalanza(`${etq}: capacidad sana`, rep * 1.2, max, clase));
+    for (const [etq, rep] of b.caps) div.append(notaCapacidad(b.pedidos, rep, etq));
+    cont.append(div);
+  }
+}
+
+function pintarGrafico(e, d) {
+  const g = $("#gd-grafico");
+  g.replaceChildren();
+  const L = 48, R = 744, T = 14, B = 226, LL = 292, h0 = horaNum(e.inicio), h1 = horaNum(e.fin);
+  const ratios = d.hist.flatMap((f) => [f.ratio_con, f.ratio_sin]).concat(d.alerta ? [d.alerta.ratio_proyectado] : []);
+  const yMax = Math.min(5, Math.max(3, ...ratios) * 1.08);   // lo que pasa de 5 se dibuja en el borde
+  const x = (h) => L + ((h - h0) / Math.max(1, h1 - h0)) * (R - L);
+  const y = (r) => B - (Math.min(r, yMax) / yMax) * (B - T);
+  [[0, 0.9, "#e8eef6", "sobra flota"], [0.9, 1.2, "#d6efe9", "sano"], [1.2, 1.8, "#fbf0d4", "tensión"], [1.8, yMax, "#f7dadd", "saturado"]]
+    .forEach(([a, b, col, etq]) => {
+      g.append(svg("rect", { x: L, y: y(b), width: R - L, height: y(a) - y(b), fill: col }));
+      g.append(svg("text", { x: R - 6, y: y(b) + 14, "text-anchor": "end", "font-size": 12, fill: "#6b7487" }, etq));
+    });
+  [[1.2, "1.2"], [1.5, "1.5 alerta"], [1.8, "1.8"]].forEach(([r, t]) => {
+    g.append(svg("line", { x1: L, x2: R, y1: y(r), y2: y(r), stroke: "#9aa3b2", "stroke-dasharray": "3 4" }));
+    g.append(svg("text", { x: L - 6, y: y(r) + 4, "text-anchor": "end", "font-size": 11, fill: "#4a5568" }, t));
+  });
+  for (let h = h0; h <= h1; h++) g.append(svg("text", { x: x(h), y: 322, "text-anchor": "middle", "font-size": 12, fill: "#4a5568" }, `${h}h`));
+  g.append(svg("text", { x: L - 6, y: LL + 4, "text-anchor": "end", "font-size": 11, fill: "#3f6fa8" }, "lluvia"));
+  const barra = (h, mm, op) => {
+    if (mm < 0.1) return;
+    const alto = (Math.min(mm, 12) / 12) * 50;
+    g.append(svg("rect", { x: x(h) - 10, y: LL + 10 - alto, width: 20, height: alto, fill: "#3f6fa8", opacity: op, rx: 2 }));
+    g.append(svg("text", { x: x(h), y: LL + 6 - alto, "text-anchor": "middle", "font-size": 11, fill: "#3f6fa8" }, r1(mm)));
+  };
+  d.hist.forEach((f) => barra(horaNum(f.hora), f.lluvia_mm, 0.95));
+  (d.info ? d.info.lluvia_proxima : []).forEach((mm, i) => barra(horaNum(e.hora) + i + 1, mm, 0.35));
+  d.hist.filter((f) => f.y).forEach((f) => {
+    g.append(svg("rect", { x: x(horaNum(f.hora)) - 27, y: B + 4, width: 54, height: 16, fill: "#e07a1f", rx: 3 }));
+    g.append(svg("text", { x: x(horaNum(f.hora)), y: B + 16, "text-anchor": "middle", "font-size": 11, fill: "#fff" }, `${f.y} MXN`));
+  });
+  const linea = (campo, color, guion) => {
+    if (!d.hist.length) return;
+    g.append(svg("polyline", { points: d.hist.map((f) => `${x(horaNum(f.hora))},${y(f[campo])}`).join(" "), fill: "none", stroke: color,
+      "stroke-width": 3, "stroke-dasharray": guion || "" }));
+    d.hist.forEach((f) => g.append(svg("circle", { cx: x(horaNum(f.hora)), cy: y(f[campo]), r: 4, fill: color })));
+  };
+  linea("ratio_sin", "#c8414b", "7 5");
+  linea("ratio_con", "#2a9d8f");
+  if (!d.hist.length && d.base) g.append(svg("circle", { cx: x(horaNum(e.hora)), cy: y(d.base.pedidos / d.base.repartidores), r: 5, fill: "#3f6fa8" }));
+  const a = d.alerta;
+  if (a && horaNum(hhmm(a.hora_objetivo)) > horaNum(e.hora)) {
+    const px = x(horaNum(hhmm(a.hora_objetivo)));
+    const ult = d.hist.length ? d.hist[d.hist.length - 1] : null;
+    const desde = ult ? [x(horaNum(ult.hora)), y(ult.ratio_con)] : d.base ? [x(horaNum(e.hora)), y(d.base.pedidos / d.base.repartidores)] : null;
+    [[a.ratio_proyectado, "#c8414b", `sin actuar ~${r1(a.ratio_proyectado)}`], [a.ratio_con_accion, "#2a9d8f", `con el pago ~${r1(a.ratio_con_accion)}`]]
+      .forEach(([r, col, t]) => {
+        if (desde) g.append(svg("line", { x1: desde[0], y1: desde[1], x2: px, y2: y(r), stroke: col, "stroke-dasharray": "2 4", "stroke-width": 2 }));
+        g.append(svg("circle", { cx: px, cy: y(r), r: 6, fill: "#fff", stroke: col, "stroke-width": 3 }));
+        g.append(svg("text", { x: px + 10, y: y(r) + 4, "font-size": 12, "font-weight": "bold", fill: col }, t));
+      });
+  }
+  const xa = x(horaNum(e.hora));
+  g.append(svg("line", { x1: xa, x2: xa, y1: T, y2: LL + 10, stroke: "#1b2233", "stroke-width": 1.5 }));
+  g.append(svg("text", { x: xa + 4, y: T + 12, "font-size": 11, "font-weight": "bold", fill: "#1b2233" }, "ahora"));
+}
+
+function pintarPasos(e, d) {
+  const a = d.alerta, dec = d.dec, ev = a ? a.evidencia_historica || {} : {};
+  const nombre = d.info ? d.info.nombre : zonaGuia;
+  const conLluvia = d.hist.filter((f) => f.lluvia_mm >= 0.5);
+  const fl = conLluvia[conLluvia.length - 1];
+  const pasoTermino = fl && d.hist[d.hist.length - 1].lluvia_mm < 0.5;
+  const accion = a && a.tipo_alerta === "ACCION_INMEDIATA";
+  const pasos = [
+    ["P1", "La operación en seco",
+      d.base ? `En una hora seca normal a las ${e.hora}, ${nombre} tiene ~${Math.round(d.base.pedidos)} pedidos y ${Math.round(d.base.repartidores)} repartidores: ratio ${r1(d.base.pedidos / d.base.repartidores)}. En seco la saturación vive en almuerzo y cena; la lluvia la multiplica.`
+        : "En seco la saturación vive en almuerzo y cena; la lluvia la multiplica."],
+    ["P2 · P3", "Llega la lluvia: una tijera",
+      a ? `En lluvias parecidas aquí, los pedidos suben ${Math.round(ev.d_pedidos_pct)} % y los repartidores bajan ${Math.round(-ev.d_repartidores_pct)} % (P2). ${nombre} es zona ${String(a.nivel_sensibilidad).toLowerCase()}: no todas las zonas pierden igual (P3).`
+        : "Pulsa 1 · Lanzar tormenta: entra una lluvia fuerte en 2 horas. Suben los pedidos y bajan los repartidores al mismo tiempo."],
+    ["Módulo 2", "El motor decide cuándo y cuánto",
+      a ? `Proyecta ${r1(a.ratio_proyectado)} pedidos por repartidor a las ${hhmm(a.hora_objetivo)} (alerta desde 1.5, saturación sobre 1.8). ${accion ? "Faltan 2 horas o menos: pide actuar" : "A 3 horas solo avisa, sin gastar"}. ${accion ? `Recomienda de ${a.earnings_actual_mxn} a ${a.earnings_recomendado_mxn} MXN desde las ${hhmm(a.aplicar_desde)}: lo que devuelve la zona a ~1.2, con +2.8 % de repartidores por MXN extra (P5)${a.y_con_tope ? `; con el tope de 97 MXN queda en ~${r1(a.ratio_con_accion)}` : ""}.` : ""}`
+        : "Con el pronóstico de las próximas 3 horas proyecta pedidos por repartidor y decide: alerta desde 1.5, de X a Y MXN y desde qué hora."],
+    ["Módulo 3", "La alerta llega a Telegram",
+      dec ? `El agente la envió al grupo (redacción: ${dec.redaccion}) con zona y riesgo, qué va a pasar, de X a Y y desde qué hora, por qué actuar y qué vigilar. ${dec.estado === "pendiente" ? "Se aprueba aquí o con el botón en Telegram: la primera pulsación gana." : `Decisión: ${ESTADO_OPC[dec.estado] || dec.estado}.`}`
+        : "El mensaje sale con los 5 elementos que pide el caso y botones para decidir."],
+    ["Resultado · P4", "Con la decisión y sin ella",
+      fl ? `A las ${fl.hora} (${fl.lluvia_mm} mm/h): con la decisión ${Math.round(fl.rep_con)} repartidores, ratio ${r1(fl.ratio_con)}; sin actuar ${Math.round(fl.rep_sin)}, ratio ${r1(fl.ratio_sin)}. ${fl.costo ? `Costo extra de esa hora: ${Math.round(fl.costo).toLocaleString("es-MX")} MXN.` : "Esa hora no tuvo pago extra."} El dinero va donde hay riesgo: en marzo se pagaron 36 k MXN de bono en horas secas sin riesgo (P4).`
+        : "Pulsa 3 · Siguiente hora: el mundo resuelve cada hora con la decisión y sin ella, con el mismo azar."],
+    ["Arquitectura", "Falsos positivos, fatiga y otras ciudades",
+      "🌦 Pronóstico que no llega: a 3 h solo vigila y, si a 2 h no se confirma, no gasta. Lanzar otra vez la tormenta en la misma zona no repite el aviso (memoria por evento). Otras ciudades: misma lógica, otras tablas (pestaña Ciudad B)."],
+  ];
+  let activos;
+  if (pasoTermino) activos = [4, 5];
+  else if (fl) activos = [4];
+  else if (dec && dec.estado === "pendiente") activos = [1, 2, 3];
+  else if (dec) activos = [4];
+  else activos = [0, 1];
+  const ol = $("#gd-pasos");
+  ol.replaceChildren(...pasos.map(([etq, tit, txt], i) => el("li", { class: activos.includes(i) ? "activo" : i < Math.min(...activos) ? "hecho" : "" },
+    el("span", { class: "etq" }, etq), el("b", { class: "tit" }, tit), el("p", {}, txt))));
 }
 
 // ------------------------------------------------------------------ arranque

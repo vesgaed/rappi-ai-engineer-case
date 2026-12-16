@@ -395,3 +395,18 @@ def test_resultado_muestra_pedidos_y_repartidores(refs, cal):
     fila = [f for f in sim.resultados if f["zona"] == "Santiago"][-1]
     assert fila["pedidos"] > 0 and fila["rep_con"] > 0 and fila["rep_sin"] > 0
     assert "repartidores" in sim.feed[-1]["texto"] or any("repartidores" in x["texto"] for x in sim.feed if x["tipo"] == "resultado")
+
+
+def test_demo_guiada_tormenta_y_falso_positivo(demo):
+    demo.sim = Simulacion(demo.refs, demo.cal, "libre", 7)
+    demo._accion_presentador("guia_tormenta", {"zona": "Santiago"})
+    accion = [d for d in demo.sim.decisiones if d["zonas"] == ["Santiago"]]
+    assert len(accion) == 1 and accion[0]["tipo"] == "ACCION_INMEDIATA"    # dos horas de lluvia, un solo aviso
+    demo._accion_presentador("guia_falso", {"zona": "Centro"})
+    pre = [d for d in demo.sim.decisiones if d["zonas"] == ["Centro"]]
+    assert pre and pre[0]["tipo"] == "PRE_ALERTA_MONITOREO"                # a 3 h solo vigila, no gasta
+    demo._accion_presentador("saltar", {})
+    assert not [d for d in demo.sim.decisiones if "Centro" in d["zonas"] and d["tipo"] == "ACCION_INMEDIATA"]
+    e = demo.sim.estado_publico()
+    assert e["historial"]["Santiago"] and e["base_ahora"]["Santiago"]["repartidores"] > 0
+    assert "alerta_por_zona" in e["decisiones"][0]

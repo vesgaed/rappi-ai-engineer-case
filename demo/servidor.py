@@ -249,6 +249,12 @@ class Demo:
             self.usar_llm = bool(datos.get("valor")) and self.cfg.tiene_llm
         elif tipo == "pronostico_3h":
             sim.forzar_3h = {"llega": True, "se_cae": False}.get(str(datos.get("valor")))
+        elif tipo == "guia_tormenta":   # demo guiada: tormenta fuerte en 2 h, por 2 horas
+            zona, mm = str(datos.get("zona")), float(datos.get("mm", 8.0))
+            sim.inyectar_lluvia(zona, mm, 2)
+            sim.inyectar_lluvia(zona, mm, 3)
+        elif tipo == "guia_falso":
+            sim.pronostico_falso(str(datos.get("zona")), float(datos.get("mm", 6.0)))
         elif tipo == "choque":
             sim.choque(str(datos.get("zona")), float(datos.get("repartidores", 0)), float(datos.get("pedidos", 0)))
         elif tipo in ("envio_real", "envio_ejemplo"):

@@ -281,6 +281,19 @@ class Simulacion:
         if not self.terminada:   # el motor la evalúa ya: si cae en la hora siguiente, la ronda que viene no la vería
             self._evaluar(f"lluvia inyectada en {prompts.nombre_visible(zona)}")
 
+    def pronostico_falso(self, zona: str, mm: float = 6.0) -> None:
+        """Falso positivo: el pronóstico a 3 h anuncia lluvia que no va a llegar (demo guiada)."""
+        if zona not in self.zonas:
+            raise ErrorDecision(f"Zona desconocida: {zona}")
+        ts = self.reloj + pd.Timedelta(hours=3)
+        self.plan[(zona, ts)] = float(mm)
+        self.llega[(zona, ts)] = False
+        self.vista_a_3h.add((zona, ts))
+        self._publicar(f"🌦️ Pronóstico a 3 h: {prompts.nombre_visible(zona)} {mm:g} mm/h a las {_hhmm(ts)} "
+                       "(no va a llegar)", telegram=False, tipo="evento")
+        if not self.terminada:
+            self._evaluar(f"pronóstico a 3 h en {prompts.nombre_visible(zona)}")
+
     def choque(self, zona: str, repartidores: float = 0.0, pedidos: float = 0.0) -> None:
         """Choque manual para la próxima hora solamente (en los datos, el desvío no persiste)."""
         if zona not in self.zonas or not -0.5 <= repartidores <= 0.3 or not -0.3 <= pedidos <= 0.5:
@@ -478,6 +491,18 @@ class Simulacion:
             ultima[f["zona"]] = f
         proximas = {z: [round(self.lluvia_anunciada(z, self.reloj + pd.Timedelta(hours=h)), 1) for h in (1, 2, 3)]
                     for z in self.zonas}
+        historial: dict[str, list] = {z: [] for z in self.zonas}
+        for f in self.resultados:
+            historial[f["zona"]].append(f)
+        base_ahora = {}
+        for z in self.zonas:
+            try:
+                b = self.refs.base_operativa.loc[(z, int(self.reloj.hour), _tipo_dia(self.reloj))]
+                base_ahora[z] = {"pedidos": round(float(b["pedidos_base"]), 1),
+                                 "repartidores": round(float(b["repartidores_base"]), 1),
+                                 "tarifa": round(float(b["tarifa_base"]))}
+            except KeyError:
+                base_ahora[z] = None
         return {
             "escenario": self.escenario,
             "titulo": ESCENARIOS_DEMO[self.escenario]["titulo"],
@@ -494,9 +519,13 @@ class Simulacion:
                        "ultimo": ultima.get(z)} for z in self.zonas],
             "decisiones": [{**{k: v for k, v in d.items() if k != "alertas"},
                             "resumen": {"earnings_actual_mxn": d["alertas"][0]["earnings_actual_mxn"],
-                                        "earnings_recomendado_mxn": d["alertas"][0]["earnings_recomendado_mxn"]}}
+                                        "earnings_recomendado_mxn": d["alertas"][0]["earnings_recomendado_mxn"]},
+                            "alerta_por_zona": {a["zona"]: a for a in d["alertas"]}}
                            for d in self.decisiones[-30:]],
             "pendientes": len(self.pendientes()),
+            "inicio": _hhmm(self.inicio),
+            "historial": historial,
+            "base_ahora": base_ahora,
             "resultados": self.resultados[-40:],
             "feed": self.feed[-60:],
             "marcador": self.marcador,

@@ -37,6 +37,19 @@ ngrok config add-authtoken <tu token de https://dashboard.ngrok.com>   # una sol
 ngrok http 8080                                                          # comparte la URL https://… que muestra
 ```
 
+## Demo guiada (la pestaña que abre por defecto)
+
+Una zona a la vez y tres clics, con la respuesta al caso al lado:
+
+1. **🌧 Lanzar tormenta:** 8 mm/h en 2 horas. El motor la evalúa al momento; la tarjeta "de X a Y MXN" llega al panel y al grupo.
+2. **✅ Aprobar** (o **No actuar**), en el panel o en Telegram.
+3. **⏩ Siguiente hora:** el mundo resuelve la hora con la decisión y sin ella.
+
+Muestra la **balanza** (pedidos frente a lo que la flota atiende sin saturarse, ratio 1.2) con y sin la decisión, el
+**gráfico del día** (ratio por hora sobre las franjas sano, tensión y saturado, lluvia y horas con pago) y, a la derecha,
+qué responde cada paso: P1, P2 y P3, el motor (Módulo 2 con P5), el mensaje (Módulo 3), el resultado (P4) y las preguntas
+de arquitectura. **🌦 Pronóstico que no llega** muestra un falso positivo: a 3 h solo vigila y, si no se confirma, no gasta.
+
 ## Cómo probarlo (evaluador, 5 minutos)
 
 1. Abre la URL, escribe tu nombre y pulsa **Entrar**.
