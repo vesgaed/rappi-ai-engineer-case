@@ -123,13 +123,17 @@ El reloj simulado avanza **una hora cada 20 s**. Se puede pausar, poner en ×2 o
 Al iniciar, el mundo sortea sus parámetros reales con una semilla visible, para que se pueda repetir. Los sortea dentro de la incertidumbre medida en el Módulo 1:
 - **Δ flota con lluvia por zona:** dentro de su propio IC 90 %. Ese intervalo **no** está en `sensibilidad_zona.csv`, porque allí el IC es de Δ ratio. Al arrancar, la demo lo calcula en solo lectura desde `modulo1_diagnostico/data/processed/`, con el mismo bootstrap por evento del notebook. *(Decisión de quien construye: no se toca ningún entregable del Módulo 1.)*
 - **k:** dentro de 2.44–2.99 %.
-- **Confiabilidad del pronóstico a 3 h:** valor oculto entre 0.6 y 0.9. Es la probabilidad de que la lluvia anunciada llegue. El presentador puede forzarla con "llega" o "se cae".
+- **Confiabilidad del pronóstico a 3 h:** valor oculto entre 0.6 y 0.9. Es la probabilidad de que la lluvia anunciada llegue. El presentador puede forzarla con "llega" o "se cae". **Es un supuesto de la simulación**, no un dato medido, y así se rotula.
 
 **Resultado de cada hora.** Usa **la misma fórmula que el motor**, Δrt = (1+Δzona)(1+Δtramo)/(1+Δmedia) − 1, con el Δzona del mundo en lugar del estimado:
 - pedidos = base × (1 + Δ pedidos por tramo) × ruido;
 - repartidores = base × (1 + Δrt + k_mundo × extra) × ruido.
 
-El ruido es lognormal. Su desviación es la de los residuos del backtest del Módulo 2, también calculada en solo lectura al arrancar.
+**Ruido en dos niveles,** porque así es el residuo real (revisión contradictoria): un **efecto por tormenta** (desviación ≈ 0.10 en log) que se sortea al empezar cada tormenta y vale para todas sus horas, más un ruido por hora (≈ 0.15). Las dos cifras se recalculan en solo lectura desde los residuos del backtest. El ruido se aplica una sola vez, al ratio, para no duplicar la varianza.
+
+**Los choques manuales duran una hora.** Si alguien baja los repartidores de una zona, el cambio vale solo para esa hora, porque en los datos el desvío de una hora no predice el de la siguiente (correlación −0.01). El panel lo dice junto al deslizador.
+
+**Mundo mal especificado (opcional).** El presentador puede activar un escenario en el que el mundo usa otra forma: por ejemplo, un efecto de lluvia que crece con la intensidad. Así se ve que el aprendizaje no es tautológico y que el sistema se puede equivocar.
 
 Así, lo que se aprende (Δzona y k) es exactamente lo que consume `evaluar_pronostico`, y la revelación compara el mismo parámetro. *(Decisión de quien construye.)*
 
@@ -137,17 +141,18 @@ Así, lo que se aprende (Δzona y k) es exactamente lo que consume `evaluar_pron
 
 ### 5.5 Aprendizaje
 
-Es una actualización bayesiana normal-normal, para cada parámetro por separado:
+Es una actualización bayesiana normal-normal (empirical Bayes):
 - **A priori:** media del Módulo 1; varianza a partir del ancho de su IC.
-- **Cada hora observada:** se agrega un dato con su varianza de ruido.
+- **La unidad de evidencia es la tormenta, no la hora.** Al cerrar cada tormenta se agrega un dato: el promedio de sus horas, con varianza = efecto por tormenta + ruido por hora ÷ n horas. Así, una sola tormenta no da una confianza falsa.
 - **Estimación nueva:** promedio ponderado por precisión entre lo que se creía y lo observado.
+- **Solo aprende del resultado observado, nunca del contrafactual.**
 
-Qué aprende:
-- Δ flota por zona, en horas con lluvia;
-- k, solo en horas con pago extra;
+Qué aprende, sin mezclar los dos parámetros:
+- **Δ flota por zona:** solo de horas con lluvia **sin pago extra** (no actuó o no hubo alerta);
+- **k:** solo de horas **con pago extra**, descontando el Δzona estimado. Si en una ronda todo se aprobó, k no se actualiza en las horas con lluvia de esa zona. Se declara en el panel;
 - confiabilidad del pronóstico a 3 h (Beta-Binomial: llegó o no llegó). **Solo se informa:** aparece en "Qué aprendió" y en el texto de la pre-alerta ("los pronósticos a 3 h llegaron 7 de 10 veces"). No cambia las decisiones del motor, para no modificar la regla que se evalúa. *(Decisión de quien construye.)*
 
-**Panel "Qué aprendió el sistema":** por parámetro, muestra el valor inicial, el valor actual y su intervalo. El valor real se muestra solo en la revelación.
+**Panel "Qué aprendió el sistema":** por parámetro, muestra el valor inicial, el valor actual, su intervalo y **cuántas tormentas lo respaldan**. El valor real se muestra solo en la revelación. Una nota aclara: "en la simulación el modelo coincide con el mundo por construcción; en la operación real, además del parámetro, puede estar mal la forma del modelo".
 
 ### 5.6 Ciudad B (escalamiento, datos simulados)
 
@@ -157,7 +162,8 @@ Una pestaña propia, titulada **"Escalamiento a otras ciudades · demostración 
 - Un gráfico compara, tormenta a tormenta, el error de estimación en dos casos:
   1. **arrancando con los valores de Monterrey;**
   2. **arrancando sin información.**
-- Un texto explica que, a escala, las ciudades con pocos datos se apoyan en el promedio de las demás.
+- **Dos casos:** Ciudad B **parecida** a Monterrey, donde el prior ayuda, y Ciudad B **distinta** (por ejemplo, la flota responde a la mitad de la lluvia), donde el prior de Monterrey al principio **estorba** y se ve cuántas tormentas tarda en corregirse. No se presenta como "siempre gana".
+- **Texto de arquitectura:** qué cambia por ciudad (polígonos, configuración, tarifas base, umbrales), qué se comparte (código, motor, prompts) y el costo: 100 ciudades × 40 alertas por día ≈ $12 diarios con Sonnet. A escala, las ciudades con pocos datos se apoyan en el promedio de las demás (modelo jerárquico).
 
 Todo lo de Ciudad B se escribe solo en `demo/datos_simulados/ciudad_b/`.
 
@@ -186,7 +192,9 @@ El panel abre en la pestaña **Simulación**. Arriba, siempre visible, un **"Có
   - el Módulo 3: diseño del mensaje, guardrail en vivo (se pega un texto y se ve qué rechaza) y costos.
 - **Cómo funciona:** el diagrama de arquitectura y el recorrido de los datos.
 
-**Actualización:** el navegador consulta `/api/estado` cada segundo. No hay WebSockets.
+**Actualización:** el navegador consulta `/api/estado` cada 2 s (menos peticiones por ngrok). No hay WebSockets.
+
+**Concurrencia:** `ThreadingHTTPServer`. El candado del estado se toma solo para leer o aplicar un evento; **nunca durante una llamada al LLM o a Telegram**, que corren en un hilo de trabajo y aplican su resultado como un evento más.
 
 **Mensajes simulados:** el feed muestra lo mismo que se envía a Telegram, con la marca `[SIMULACIÓN]`.
 
@@ -195,10 +203,12 @@ El panel abre en la pestaña **Simulación**. Arriba, siempre visible, un **"Có
 - **Bot y destino.** El bot existente (`TELEGRAM_BOT_TOKEN`) escribe en el **grupo** indicado en `TELEGRAM_CHAT_ID`. El presentador cambia ese valor del chat privado al grupo.
 - **Long polling.** Usa `getUpdates` con `timeout=25` en un hilo propio. Procesa `callback_query` (botones), `/start` y la entrada al grupo.
 - **Respuestas y ediciones.** Responde a cada callback con `answerCallbackQuery` y edita el mensaje con `editMessageText`.
-- **Límites de envío.** Respeta el límite de Telegram: ~20 mensajes por minuto en grupos, con una cola y una pausa entre envíos.
+- **Límites de envío.** Respeta el límite de Telegram: ~20 mensajes por minuto en grupos, con una cola y una pausa entre envíos. **El reloj espera a la cola:** no avanza de hora mientras queden mensajes de la ronda sin enviar, así el panel y Telegram nunca se desfasan. Para eso, en Telegram cada ronda va en máximo 4 mensajes (indicación + 3 tarjetas; el resto, en el consolidado).
+- **Errores esperables.** Se ignora el error 400 "message is not modified" al editar. Mientras el bot escucha, no se usa `--verificar-telegram`, porque dos lectores de `getUpdates` chocan (409); el panel muestra el estado del bot en su lugar.
 - **Si Telegram no responde,** la demo sigue en el panel y se avisa en pantalla.
 - **Marca en Telegram.** Todos los mensajes de la simulación llevan `[SIMULACIÓN]`, también en Telegram. Es lo que ya hace `renderizar_mensaje` con `simulacion=True`.
-- **Envío real.** El botón del presentador "Enviar alerta real con clima de ahora" ejecuta el agente del Módulo 3 con `--enviar --confirmar-sin-riesgo`. Así siempre sale un mensaje: si no llueve, "sin riesgo". Es la operación real y usa la memoria real (`memoria_vivo.json`), a propósito. La prueba de aislamiento cubre solo la simulación y Ciudad B, no este botón. *(Decisión de quien construye.)*
+- **Envío real.** El botón del presentador "Enviar alerta real con clima de ahora" ejecuta el agente del Módulo 3 con `--enviar --confirmar-sin-riesgo --sin-memoria`. `--sin-memoria` es necesario: sin él, si un ensayo de menos de 3 h ya avisó esas zonas, la memoria las suprime y no sale nada. Una prueba lo cubre. Es la operación real; la prueba de aislamiento cubre solo la simulación y Ciudad B, no este botón.
+- **En la presentación, el envío real va primero y por terminal** (5 min del Módulo 3). El simulador se muestra después, o en el Q&A, y lo conduce el presentador. El evaluador recibe el enlace para probarlo por su cuenta.
 
 ### 5.9 Docker y ngrok
 
@@ -217,82 +227,64 @@ El panel abre en la pestaña **Simulación**. Arriba, siempre visible, un **"Có
 - **Tope de gasto del LLM:** máximo 30 redacciones por sesión (~$0.10 con Sonnet). Después se usa plantilla y se avisa.
 - **Respuestas HTML.** El HTML escapa todo texto que venga de participantes, como sus nombres.
 
-## 5bis. Motor de balance: el Módulo 2 ampliado más allá de la lluvia
+## 5bis. Motor de balance: subir y bajar, no solo con lluvia
 
-**Decisión del usuario (15 dic):** el motor no solo reacciona a la lluvia. Recomienda **subir o bajar** el pago ante cualquier desbalance entre pedidos y repartidores, con la misma fórmula de X a Y y el mismo objetivo (ratio 1.2).
+**Decisión del usuario (15 dic):** el motor no se limita a la lluvia. Recomienda **subir o bajar** el pago ante desbalances entre pedidos y repartidores, con la misma fórmula de X a Y y el mismo objetivo (ratio 1.2).
 
-**Evidencia en el histórico, en seco:**
-- En hora pico, con 15 % menos repartidores que la base, se satura el 90 % de las horas.
-- Con 15 % más pedidos, el 100 %.
-- Hubo 662 horas-zona pagando un extra mayor a 5 MXN con ratio < 0.9.
-- k vale lo mismo en seco (0.030) que con lluvia (0.028).
+**Ajustado tras la revisión contradictoria y la de cumplimiento** (ver `docs/revision_critica.md`, C25–C36). La forma depende de qué datos tiene el sistema de verdad:
 
-### Cuatro disparadores
-
-| # | Disparador | Datos que usa | Anticipación | Mensaje |
+| # | Disparador | Datos que usa | ¿Existe en la operación real? | Dónde vive |
 |---|---|---|---|---|
-| 1 | **Lluvia pronosticada** (existente) | Open-Meteo + tablas del Módulo 1 | 1–3 h (pre-alerta a 3 h) | "SUBIR de X a Y desde las HH" |
-| 2 | **Hora pico sin recargo** | Horario pico + tarifa vigente | Conocida de antemano | Ver nota sobre fatiga |
-| 3 | **Desvío ahora:** menos repartidores o más pedidos de lo esperado para la zona y hora | Estado observado: repartidores, pedidos, tarifa | Ninguna: reacciona en la hora | "SUBIR de X a Y ya" |
-| 4 | **Bajar:** la condición terminó o sobra flota pagando extra | Tarifa vigente + ratio proyectado a tarifa base | Desde la hora en que deja de hacer falta | "BAJAR de Y a X desde las HH · ahorro ~N MXN/h" |
+| 1 | **Lluvia pronosticada** (existente, salida 2c fija por prueba) | Open-Meteo + tablas del Módulo 1 | Sí | Módulo 2 |
+| 2 | **Plan del día: horas pico que quedarían a tarifa base** | Horario pico + ratio pico histórico por zona | Sí: todo se conoce de antemano | Módulo 2 (un mensaje diario) |
+| 4 | **Volver a la base** cuando termina una lluvia que el propio motor alertó | La recomendación que el propio sistema emitió + pronóstico | Sí: el sistema conoce su propia recomendación | Módulo 2 |
+| 3 | **Desvío observado** (menos repartidores o más pedidos de lo esperado ahora) | Repartidores y pedidos de la hora en curso | **No:** requiere datos de operación en vivo, que el caso no entrega | **Solo simulador**, rotulado "monitoreo · requiere datos en vivo" |
+
+### Por qué el 3 queda fuera del motor evaluado
+
+- **Es reactivo.** El dato es horario y la hora ya pasó cuando se decide. El enunciado pide pasar de reactivo a proactivo.
+- **No predice.** Tras horas con desvío ≤ −15 %, la hora siguiente vuelve a la base: +0.1 % en promedio, n=670.
+
+En el simulador sirve para mostrar cómo se integraría en producción una señal en vivo. No se vende como predicción.
 
 ### Reglas
 
-- **Ratio proyectado de la hora en curso** (disparadores 3 y 4): pedidos observados ÷ repartidores observados.
-- **Horas siguientes:** vuelven a la base más el efecto de la lluvia. En el dataset, el desvío de flota de una hora no predice el de la siguiente (correlación 0.0), así que no se extrapola. Se declara.
-- **Y con estado observado:** repartidores necesarios = pedidos ÷ 1.2. El extra se expresa en fracción de la flota base y se divide entre k. El tope de 97 MXN y el mínimo de X + 5 no cambian.
-- **Bajar:** se dispara si la tarifa vigente supera la base en ≥ 5 MXN **y** el ratio proyectado a tarifa base es ≤ 1.2. Entonces recomienda el menor pago que mantiene el ratio ≤ 1.2, que suele ser la tarifa base. El ahorro estimado es (pago vigente − pago nuevo) × pedidos proyectados.
+- **Un solo estado por zona:** la tarifa objetivo vigente, con la hora desde la que rige. Nunca se envían dos recomendaciones de SUBIR distintas para la misma zona y hora. Prioridad: lluvia > desvío > plan.
+- **Histéresis:** se sube con un ratio proyectado ≥ 1.5 (umbral actual). Se baja solo si el ratio proyectado a tarifa base es ≤ **1.0** durante la hora siguiente **y** pasaron al menos **2 h** desde la subida. Así no oscila.
+- **Disparador 2 (plan del día):** un único mensaje, a la hora configurable (por defecto 09:00). Lista las zonas y horas pico con ratio histórico a tarifa base > 1.2 y sugiere X→Y con la fórmula de siempre. Es la regla operativa del hallazgo de P4/P5: 348 de 513 horas saturadas fueron picos secos sin recargo. Se mide en el backtest frente a las mismas horas con recargo.
+- **Disparador 4 (volver a la base):** "BAJAR de Y a X desde las HH · ahorro estimado ~N MXN/h". El ahorro es (Y − X) × pedidos proyectados. Exige un mínimo de 3 pedidos proyectados.
+- **Disparador 3, solo en el simulador.** Y parte de la tarifa **vigente**, porque los repartidores observados ya responden a ella: Y = tarifa_vigente + (pedidos ÷ 1.2 − repartidores_obs) ÷ (k × repartidores_base). Se acota a [X + 5, 97]. Exige un mínimo de 3 pedidos.
 
-### Anti-fatiga del disparador 2
+### Compatibilidad con lo evaluado
 
-Si se avisara cada hora pico sin recargo, serían hasta 14 zonas × 6 horas al día. Por eso:
-- En operación real, el disparador 2 va en **un solo mensaje de planificación del día**, enviado a la hora que se configure (por defecto, 09:00), con las zonas y horas pico a tarifa base y el monto sugerido.
-- En la simulación aparece cuando el presentador o un participante "quita el recargo" de una zona.
-
-### Tarifa vigente
-
-El sistema real no la conoce (limitación declarada, anexo B). Entra de tres formas:
-- por un archivo o parámetro opcional (`--tarifa-vigente`);
-- por el estado del simulador;
-- si no hay dato, el motor supone la tarifa base y los disparadores 2 y 4 no se emiten. Solo se emite el plan del día.
-
-### Memoria
-
-La clave de deduplicación pasa a ser **(zona, disparador)**. Subir y bajar no se suprimen entre sí. Una orden "bajar" cierra el evento de "subir" de esa zona.
-
-### Compatibilidad con el caso
-
-- La salida 2c (`motor.py --escenario frente_sur`) no cambia.
-- Los disparadores 1 a 4 se agregan como `tipo_alerta`.
-- El mensaje de Telegram mantiene el formato de 6 líneas. Solo cambian el ícono y el verbo de la acción (SUBIR / BAJAR).
+- La salida 2c no cambia: `test_salida_2c_fija` la protege.
+- El mensaje de Telegram mantiene sus 6 líneas; solo cambian el ícono y el verbo (SUBIR / BAJAR).
+- La justificación de 1 página gana **un párrafo**. El detalle va en un anexo (`modulo2_motor_alertas/anexo_motor_balance.md`).
+- **Fatiga de alertas:** el disparador 2 son 1 mensaje al día. El 4 cierra eventos que ya existían, así que no suma alertas nuevas de riesgo.
 
 ### Validación ampliada (`backtest.py`)
 
-Se mide cada disparador sobre el histórico:
-1. **Disparador 2:** % de horas pico a tarifa base con ratio > 1.2 o > 1.8, frente a las mismas horas con recargo.
-2. **Disparador 3:** sobre horas observadas. **No es una predicción**, porque usa el dato de la misma hora. Se reporta como monitoreo: qué % de las horas con desvío terminó saturado.
-3. **Disparador 4:** horas con extra y sin necesidad, el ahorro estimado y cuántas se habrían saturado al bajar, según k.
-
-El contradictor revisa que ninguna cifra se presente como predicción cuando no lo es.
+- **Disparador 2:** % de horas pico a tarifa base con ratio > 1.2 y > 1.8, frente a las mismas horas con recargo, con su n.
+- **Disparador 4:** en las horas posteriores a cada evento alertado, cuántas habrían quedado > 1.2 o > 1.8 al bajar, según k, y el ahorro total.
+- **Las cifras se citan con su n.** "15 % menos repartidores → 88 % saturadas" (n=69) es casi aritmética: 1.71 ÷ 0.85 ≈ 2.0. Se presenta así, no como hallazgo. La de "más pedidos" (n=6) no se usa.
 
 ### Tiempo de entrega
 
 No se modela:
 - no está en el dataset, que es horario;
-- ya está dentro del ratio: 1.2 pedidos por repartidor por hora son ~50 min por pedido;
-- el margen de 30 min ("programar antes de") cubre la conexión.
+- ya está dentro del ratio;
+- el margen de 30 min ("programar antes de") cubre la conexión de los repartidores.
 
-En el simulador se muestra una **espera estimada** derivada del ratio, marcada como supuesto visual: 25 min × max(1, ratio ÷ 1.2). No entra en ninguna decisión.
+El simulador **no** muestra una "espera estimada": sería una cifra sin dato.
 
 ### En el simulador
 
 Por zona se pueden mover:
 - lluvia a +1, +2 y +3 h;
-- **repartidores** (−50 % a +30 %);
-- **pedidos** (−30 % a +50 %);
-- **recargo** (quitar o poner).
+- repartidores (−50 % a +30 %) y pedidos (−30 % a +50 %), **solo para la hora en curso** (5.4);
+- recargo (quitar o poner).
 
-El mundo genera la hora observada con esos cambios y el motor reacciona con los disparadores 3 y 4. Por eso las notificaciones tienen sentido aunque no llueva.
+El motor reacciona con los disparadores 1, 2 y 4, y con el 3 rotulado como monitoreo.
 
 ## 6. Pruebas
 
@@ -337,7 +329,7 @@ Todas corren sin red:
 
 ## 9. Orden de construcción
 
-0. **Motor de balance** en el Módulo 2 (disparadores 2–4, memoria por disparador, backtest ampliado) y el mensaje SUBIR/BAJAR en el Módulo 3, con pruebas. Después, revisión del contradictor y del validador de cumplimiento.
+0. **Motor de balance** en el Módulo 2 (disparadores 2 y 4, estado único por zona, backtest ampliado, anexo) y el mensaje SUBIR/BAJAR en el Módulo 3, con pruebas; la salida 2c debe seguir idéntica. Después, revisión del contradictor y del validador de cumplimiento.
 1. Núcleo: mundo, simulación y aprendizaje, con pruebas.
 2. Servidor y panel básico.
 3. Bot con botones.

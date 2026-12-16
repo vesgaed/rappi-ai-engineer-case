@@ -55,7 +55,26 @@ Los ataques posibles se concentran en cuatro frentes:
 | C21 (baja) | La hora previa a la lluvia muestra +0.13 de Δ repartidores por la campaña del 7 de marzo. | Se excluyen las horas pagadas en esa prueba. La campaña del 7 de marzo (15–17 h, antes de una llovizna de 0.7 mm/h) sirve como **ejemplo real de falso positivo**: se pagó por un pronóstico que casi no llegó. | Documentado (respuesta de Q&A) |
 | C22 (media) | El 65 % de la prima del recargo de pico se pagó en horas que habrían quedado entre 1.2 y 1.8. | Se fija un objetivo explícito y único: **llevar el ratio a 1.2**, el techo sano del caso. Es el mismo objetivo en P4 y en el motor (Y apunta a 1.2). | Documentado |
 | C23 (media) | `referencia_modelo_corregido.py` ya no corre. | Lo reemplaza `modulo2_motor_alertas/backtest.py`, que usa las funciones vigentes. | Resuelto |
-| C24 (baja) | Resumen, informe y README todavía tienen cifras viejas. | Pendiente de las tareas T1.4 y T4.2. | Pendiente |
+| C24 (baja) | Resumen, informe y README todavía tienen cifras viejas. | Actualizados y verificados en un clon limpio. | Resuelto |
+
+### Segunda ronda (15 dic): diseño de la demo y motor de balance
+
+Dos agentes revisaron `docs/demo/diseno_demo_en_vivo.md`: un contradictor, que verificó con los datos, y un validador de cumplimiento contra el enunciado.
+
+| # | Qué se cuestionó | Cómo se respondió y por qué | Estado |
+|---|---|---|---|
+| C25 (crítica) | El disparador "desvío observado" no predice: tras un desvío ≤ −15 % de flota, la hora siguiente vuelve a la base (+0.1 %, n=670). Además es reactivo, lo contrario de lo que pide el caso. | Sale del motor evaluado. Vive solo en el simulador, rotulado como "monitoreo · requiere datos en vivo". | Diseño ajustado |
+| C26 (crítica) | "El botón de envío real siempre manda un mensaje" es falso: si la memoria suprime todas las zonas, no sale nada. | El botón usa `--sin-memoria`; se agrega una prueba. | Diseño ajustado |
+| C27 (alta) | Los choques manuales que persisten hacen que el simulador contradiga los datos (correlación hora a hora −0.01). | Cada choque dura una hora, y el panel lo dice. | Diseño ajustado |
+| C28 (alta) | Con ruido independiente por hora, el aprendizaje queda sobreconfiado: el residuo real tiene un efecto por tormenta (≈0.10 en log). | El mundo tiene ruido en dos niveles y se aprende por tormenta. Se agrega un escenario de "mundo mal especificado". | Diseño ajustado |
+| C29 (alta) | Δzona y k quedan confundidos si todo se paga. | Δzona se aprende solo de horas con lluvia sin pago; k solo de horas con pago. Nunca se aprende del contrafactual. | Diseño ajustado |
+| C30 (alta) | Y con estado observado se queda corto en todo el recargo (~18 MXN), porque los repartidores observados ya responden a la tarifa vigente. | Y parte de la tarifa vigente; mínimo 3 pedidos. | Diseño ajustado |
+| C31 (alta) | Los disparadores pueden contradecirse y oscilar: dos SUBIR distintos en la misma hora, o un BAJAR inmediato. | Un solo estado por zona, con prioridades. Se baja con ratio ≤ 1.0 y tras 2 h como mínimo (histéresis). | Diseño ajustado |
+| C32 (media) | Las cifras "15 % más pedidos → 100 %" (n=6) y "15 % menos repartidores → 90 %" son débiles o puramente aritméticas. | Se citan con su n. La primera no se usa; la segunda se presenta como aritmética (1.71 ÷ 0.85 ≈ 2.0). | Corregido |
+| C33 (media) | En la demo pueden fallar el límite de Telegram, ngrok, el error 409 y el candado del servidor durante la llamada al LLM. | El reloj espera a la cola, con máximo 4 mensajes por ronda. Se usa `ThreadingHTTPServer` y no se toma el candado en I/O. El panel consulta cada 2 s. | Diseño ajustado |
+| C34 (media) | Ciudad B gana siempre por construcción. | Se agrega un caso con una Ciudad B distinta, donde el prior estorba, y se explica la arquitectura de escalamiento con su costo. | Diseño ajustado |
+| C35 (media, cumplimiento) | Ampliar el Módulo 2 justo antes de la entrega arriesga la salida 2c, la simplicidad y el documento de 1 página. | La salida 2c queda fija por prueba. Al Módulo 2 solo entran los disparadores con datos reales (plan del día y volver a la base). El detalle va en un anexo. **Lo decide el usuario.** | Pendiente del usuario |
+| C36 (alta, cumplimiento) | Falta el envío real a Telegram con `message_id` en el log, el repositorio remoto, el deck y el simulacro. El simulador no cabe en los 5 min del Módulo 3. | El envío real va primero y por terminal. El simulador, después o en el Q&A. Se agregaron: prueba de 2c, `--limpiar-estado` en el README, limitaciones, comando de los notebooks y ruta relativa en el ETL. El envío real y el push requieren confirmación del usuario. | En curso |
 
 ## Objeciones descartadas tras verificarlas
 
