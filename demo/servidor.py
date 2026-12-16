@@ -5,8 +5,9 @@ Uso, desde `repository/`:
     python demo/servidor.py --telegram           # además, tarjetas con botones en el grupo del .env
     docker compose up                            # lo mismo en un contenedor (ver README)
 
-El presentador abre el panel con ?clave=<DEMO_CLAVE> (en .env; si no está, se genera una al
-arrancar y se muestra solo en esta consola). Los participantes entran con su nombre.
+Sin DEMO_CLAVE (lo normal en la presentación, el servidor solo escucha en 127.0.0.1) quien abre el
+panel lo controla. Si se comparte por internet (ngrok), conviene definir DEMO_CLAVE en .env: entonces
+solo ?clave=<DEMO_CLAVE> controla y los demás participan con su nombre.
 """
 
 from __future__ import annotations
@@ -127,6 +128,8 @@ class Demo:
 
     # ------------------------------------------------------------------ permisos
     def es_presentador(self, clave: str | None) -> bool:
+        if not self.clave:  # sin clave configurada: panel abierto (uso local)
+            return True
         return bool(clave) and hmac.compare_digest(str(clave).encode("utf-8"), self.clave.encode("utf-8"))
 
     # ------------------------------------------------------------------ bandeja para el bot
@@ -248,19 +251,29 @@ class Demo:
             sim.forzar_3h = {"llega": True, "se_cae": False}.get(str(datos.get("valor")))
         elif tipo == "choque":
             sim.choque(str(datos.get("zona")), float(datos.get("repartidores", 0)), float(datos.get("pedidos", 0)))
-        elif tipo == "envio_real":
+        elif tipo in ("envio_real", "envio_ejemplo"):
             if self.envio_real["estado"] == "enviando":
-                raise ErrorDecision("Ya hay un envío real en curso.")
+                raise ErrorDecision("Ya hay un envío a Telegram en curso.")
+            if not self.cfg.tiene_telegram:
+                raise ErrorDecision("Faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en .env.")
             self.envio_real = {"estado": "enviando", "salida": ""}
-            threading.Thread(target=self._envio_real, daemon=True).start()
+            modo = "ejemplo" if tipo == "envio_ejemplo" else "clima_ahora"
+            threading.Thread(target=self._envio_real, args=(modo,), daemon=True).start()
         else:
             raise ErrorDecision(f"Acción desconocida: {tipo}")
         return {"ok": True}
 
-    def _envio_real(self) -> None:
-        """Operación real del Módulo 3 con el clima de ahora (no es la simulación)."""
-        cmd = [sys.executable, str(_rutas.REPO_DIR / "modulo3_agente_telegram" / "agente.py"),
-               "--enviar", "--confirmar-sin-riesgo", "--sin-memoria"]
+    def _envio_real(self, modo: str = "clima_ahora") -> None:
+        """Corre el agente real del Módulo 3 y envía al grupo de Telegram.
+
+        clima_ahora: pronóstico real de Open-Meteo (si no llueve, llega "sin riesgo").
+        ejemplo:     tormenta simulada (escenario tormenta_pico); los mensajes llegan marcados [SIMULACIÓN].
+        """
+        extra = (["--demo", "--limpiar-memoria"] if modo == "ejemplo"
+                 else ["--confirmar-sin-riesgo", "--sin-memoria"])
+        if not self.usar_llm:
+            extra.append("--sin-llm")
+        cmd = [sys.executable, str(_rutas.REPO_DIR / "modulo3_agente_telegram" / "agente.py"), "--enviar", *extra]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                  timeout=180, cwd=_rutas.REPO_DIR, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
@@ -437,12 +450,10 @@ def main() -> int:
 
     env = leer_env()
     cfg = config_agente.construir_configuracion(env)
-    propia = (env.get("DEMO_CLAVE") or "").strip()
-    if propia and (len(propia) < 10 or propia.lower() in CLAVES_DEBILES):
+    clave = (env.get("DEMO_CLAVE") or "").strip()
+    if clave and (len(clave) < 10 or clave.lower() in CLAVES_DEBILES):
+        clave = secrets.token_urlsafe(8)
         print("DEMO_CLAVE es muy corta o es un ejemplo conocido: se usa una clave temporal.")
-        propia = ""
-    env["DEMO_CLAVE"] = propia
-    clave = propia or secrets.token_urlsafe(8)
     refs = reglas.cargar_referencias()
     demo = Demo(refs, calibracion.calcular_calibracion(), cfg, clave, args.escenario, args.semilla, not args.sin_llm)
     if args.telegram:
@@ -456,10 +467,12 @@ def main() -> int:
     servidor = crear_servidor(demo, args.host, args.puerto)
     local = f"http://127.0.0.1:{args.puerto}"
     print(f"Demo lista en {local}")
-    if env.get("DEMO_CLAVE"):
+    if not clave:
+        print(f"Panel abierto en {local} (sin clave: quien lo abre lo controla)")
+    elif clave == (env.get("DEMO_CLAVE") or "").strip():
         print("Presentador: abre el panel con ?clave=<tu DEMO_CLAVE del .env>")
     else:
-        print(f"Presentador: {local}/?clave={clave}   (clave temporal; define DEMO_CLAVE en .env para fijarla)")
+        print(f"Presentador: {local}/?clave={clave}   (clave temporal)")
     print(f"Telegram: {'activo' if demo.bot else 'apagado'} · LLM: {'activo' if demo.usar_llm else 'plantilla'}")
     try:
         servidor.serve_forever()

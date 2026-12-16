@@ -29,7 +29,7 @@ import aprendizaje
 
 HORAS_POR_TORMENTA = 3
 REPLICAS = 200
-COSTO_POR_ALERTA_USD = 0.003   # medido con Sonnet (Módulo 3)
+COSTO_POR_ALERTA_USD = 0.0002  # medido con Haiku, el modelo por defecto (Módulo 3)
 ALERTAS_POR_DIA_SUPUESTO = 40  # supuesto de volumen, no medido
 
 

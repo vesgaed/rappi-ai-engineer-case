@@ -26,8 +26,9 @@ DEMO_TELEGRAM=1 docker compose up          # con Telegram (en PowerShell: $env:D
 
 Requiere Docker Compose 2.24 o posterior. La imagen no copia el `.env`; `docker compose` lo pasa como variables de entorno si existe.
 
-**Presentador.** Abre el panel con `?clave=<DEMO_CLAVE>` (variable del `.env`). Si no la definiste, al arrancar se genera una
-temporal y se muestra solo en la consola. Sin clave, el panel funciona como participante.
+**Presentador.** Sin `DEMO_CLAVE` en el `.env` (lo normal al presentar desde tu equipo), quien abre el panel lo controla.
+Si vas a compartir el panel por internet (ngrok), define `DEMO_CLAVE` (mínimo 10 caracteres): entonces solo
+`?clave=<DEMO_CLAVE>` controla y los demás participan con su nombre.
 
 **Compartir con el evaluador (ngrok).** En el equipo anfitrión, no en el contenedor:
 
@@ -62,7 +63,8 @@ bot responde "Esta zona la decide …".
 | Inyección / LLM | Habilita que participantes inyecten lluvia (1 vez cada 30 s para toda la sala); redacción con LLM de los mensajes de Telegram (tope 30 por sesión) |
 | Asignar | Da zonas a un participante, o toda la ciudad |
 | Choque | Baja o sube repartidores o pedidos de una zona, solo la hora siguiente |
-| Enviar alerta REAL | Ejecuta el agente del Módulo 3 con el clima de ahora: `--enviar --confirmar-sin-riesgo --sin-memoria`. No es simulación |
+| 📲 Enviar ejemplo a Telegram | Ejecuta el agente del Módulo 3 con una tormenta simulada (`--demo --enviar --limpiar-memoria`): llegan al grupo 3 alertas redactadas y un resumen, marcados `[SIMULACIÓN]` |
+| Enviar con el clima REAL | Ejecuta el agente del Módulo 3 con el clima de ahora: `--enviar --confirmar-sin-riesgo --sin-memoria`. No es simulación; si no llueve, llega "sin riesgo" |
 
 Escenarios: `tormenta_pico`, `frente_sur` (las tres primeras horas son las del Módulo 2), `pronostico_se_cae`,
 `lluvia_larga` y `libre` (ciudad seca; la lluvia la pones tú).
@@ -70,7 +72,7 @@ Escenarios: `tormenta_pico`, `frente_sur` (las tres primeras horas son las del M
 ## Pruebas
 
 ```bash
-python -m pytest -q demo/tests        # 24 pruebas sin red: mundo, decisiones, pagos, aprendizaje, Ciudad B, bot, servidor, aislamiento
+python -m pytest -q demo/tests        # 26 pruebas sin red: mundo, decisiones, pagos, aprendizaje, Ciudad B, bot, servidor, aislamiento
 ```
 
 ## Problemas comunes

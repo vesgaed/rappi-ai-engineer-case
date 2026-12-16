@@ -50,6 +50,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 16px 20px 40px; }
 .presentador { border: 1px dashed var(--alerta); background: #fffaf4; border-radius: var(--radio); padding: 10px 12px; margin-bottom: 14px; }
 .fila { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0; }
 .sep { width: 1px; height: 24px; background: var(--borde); }
+button.ejemplo { background: var(--riesgo); border-color: var(--riesgo); color: #fff; font-weight: bold; font-size: 1.05em; padding: .55em 1.1em; }
+.telegram-rapido .ayuda { color: var(--tinta-2); max-width: 60ch; }
 button.real { border-color: var(--riesgo); color: var(--riesgo); font-weight: bold; }
 
 #mapa { width: 100%; height: auto; display: block; }

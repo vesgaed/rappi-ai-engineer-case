@@ -16,7 +16,7 @@ from typing import Mapping
 REPO_DIR = Path(__file__).resolve().parents[2]
 RUTA_ENV_DEFAULT = REPO_DIR / ".env"
 
-MODELOS_DEFAULT = {"anthropic": "claude-opus-5-5", "ollama": "qwen2.5:3b"}
+MODELOS_DEFAULT = {"anthropic": "claude-haiku-5-5", "ollama": "qwen2.5:3b"}
 OLLAMA_HOST_DEFAULT = "http://127.0.0.1:11434"
 
 

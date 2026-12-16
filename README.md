@@ -66,7 +66,7 @@ pip install -r requirements.txt
 # 2. ETL: genera modulo1_diagnostico/data/processed/ desde data/raw/
 python modulo1_diagnostico/src/etl.py
 
-# 3. Tests (78: 54 de los módulos + 24 de la demo adicional)
+# 3. Tests (80: 54 de los módulos + 26 de la demo adicional)
 python -m pytest -q
 
 # 4. Análisis: abrir los notebooks en orden (o ejecutarlos completos desde la terminal)
@@ -91,7 +91,7 @@ python modulo3_agente_telegram/agente.py --resumen-diario 2024-03-08      # bonu
 ```
 
 ### Configurar el LLM (API de Anthropic) y Telegram
-1. Copia `.env.example` como `.env` (en `repository/`) y completa `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. El modelo por defecto es `claude-opus-5-5`; se cambia con `LLM_MODEL` (recomendado: `claude-sonnet-5-5`). Alternativa local: `LLM_PROVIDER=ollama`.
+1. Copia `.env.example` como `.env` (en `repository/`) y completa `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. El modelo por defecto es `claude-haiku-5-5`; se cambia con `LLM_MODEL` (`claude-sonnet-5-5` o `claude-opus-5-5`). Alternativa local: `LLM_PROVIDER=ollama`.
 2. Verifica ambos servicios antes de la demo (la verificación del LLM hace una llamada mínima real):
    ```bash
    python modulo3_agente_telegram/agente.py --verificar-llm
@@ -151,9 +151,9 @@ El ETL **se detiene** si falla un control crítico (duplicados, vacíos, negativ
 
 | Modelo | Precio (entrada / salida por 1M tokens) | Costo por alerta (medido) | Latencia mediana | Día de tormenta (42 alertas) |
 |---|---|---|---|---|
-| `claude-opus-5-5` *(por defecto)* | $4 / $20 | ~$0.006 USD | 2.2 s | ~$0.27 USD |
-| **`claude-sonnet-5-5`** *(recomendado)* | $2 / $10 | ~$0.003 USD | 1.9 s | ~$0.13 USD |
-| `claude-haiku-5-5` | $0.10 / $0.50 | ~$0.0002 USD | 1.6 s | ~$0.01 USD |
+| **`claude-haiku-5-5`** *(por defecto)* | $0.10 / $0.50 | ~$0.0002 USD | 1.6 s | ~$0.01 USD |
+| `claude-sonnet-5-5` | $2 / $10 | ~$0.003 USD | 1.9 s | ~$0.13 USD |
+| `claude-opus-5-5` | $4 / $20 | ~$0.006 USD | 2.2 s | ~$0.27 USD |
 | Plantilla (`--sin-llm` o respaldo) | — | $0 | — | $0 |
 
 Cada envío deja en `logs/agente_telegram.jsonl` los tokens, la latencia y el costo. Detalle en [modulo3_agente_telegram/README.md](modulo3_agente_telegram/README.md).

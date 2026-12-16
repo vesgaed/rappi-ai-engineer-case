@@ -139,7 +139,7 @@ function pintarDecisiones(e) {
   }
 }
 async function decidir(id, op) {
-  if (!yo && !clave) { aviso("#lluvia-msg", "Escribe tu nombre arriba (paso 1) antes de decidir.", true); $("#nombre").focus(); return; }
+  if (!yo && !(estado && estado.presentador)) { aviso("#lluvia-msg", "Escribe tu nombre arriba (paso 1) antes de decidir.", true); $("#nombre").focus(); return; }
   try { await accion({ accion: "decidir", decision: id, opcion: op }); refrescar(); } catch (err) { alert(err.message); }
 }
 
@@ -224,7 +224,7 @@ function pintarPresentador(e) {
   $("#sel-persona").replaceChildren(...personas.map((p) => el("option", { value: p }, p)));
   if (personas.includes(actual)) $("#sel-persona").value = actual;
   if (e.envio_real) {
-    $("#estado-real").textContent = `Envío real: ${e.envio_real.estado}`;
+    $("#estado-real").textContent = `Envío a Telegram: ${e.envio_real.estado}`;
     $("#salida-real").textContent = e.envio_real.salida;
     $("#salida-real").classList.toggle("oculto", !e.envio_real.salida);
   }
@@ -242,6 +242,10 @@ $("#btn-choque").addEventListener("click", () => accion({ accion: "choque", zona
 $("#btn-real").addEventListener("click", () => {
   if (!confirm("Esto ejecuta el agente REAL (Módulo 3) con el clima de ahora y envía al grupo de Telegram. ¿Continuar?")) return;
   accion({ accion: "envio_real" }).then(refrescar).catch((err) => alert(err.message));
+});
+$("#btn-ejemplo").addEventListener("click", () => {
+  if (!confirm("Se envían al grupo de Telegram 3 alertas y un resumen de una tormenta simulada, marcados [SIMULACIÓN]. ¿Continuar?")) return;
+  accion({ accion: "envio_ejemplo" }).then(refrescar).catch((err) => alert(err.message));
 });
 
 // ------------------------------------------------------------------ lluvia

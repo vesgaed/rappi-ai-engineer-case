@@ -169,15 +169,15 @@ la ronda siguiente: el motor recibe las tablas del Módulo 1 con el Δ flota y e
 - **Qué no prueba:** que una ciudad real se parezca a Monterrey. Eso se decide con los datos de la ciudad nueva.
 - **Qué cambia por ciudad:** polígonos, tarifas base, sensibilidad por zona y umbrales.
 - **Qué se comparte:** código, motor, prompts, guardrail y formato.
-- **Costo:** 100 ciudades × 40 alertas por día (supuesto de volumen) × $0.003 por alerta (medido con Sonnet) ≈ $12 diarios.
+- **Costo:** 100 ciudades × 40 alertas por día (supuesto de volumen) × $0.0002 por alerta (medido con Haiku) ≈ $0.80 diarios ($12 con Sonnet).
 
 ## 6. Seguridad y costo
 
 - **Claves solo en `.env`.** La imagen Docker no lo copia; `docker compose` lo pasa como variables. El token del bot nunca se
   imprime ni se registra; una prueba verifica que no viaja en lo que se envía a Telegram.
-- **Presentador:** `DEMO_CLAVE` en el `.env`, comparada en tiempo constante. Si falta, tiene menos de 10 caracteres o es un
-  ejemplo conocido, se genera una temporal que solo ve la consola. Docker publica el puerto solo en `127.0.0.1`: para compartir,
-  ngrok en el anfitrión.
+- **Presentador:** sin `DEMO_CLAVE`, quien abre el panel lo controla. Es seguro en el uso normal porque el servidor y Docker
+  escuchan solo en `127.0.0.1`. Para compartir por internet (ngrok en el anfitrión) se define `DEMO_CLAVE`: se compara en
+  tiempo constante y, si tiene menos de 10 caracteres o es un ejemplo conocido, se reemplaza por una temporal que solo ve la consola.
 - **Participantes:**
   - no cambian la configuración ni reinician (403);
   - inyectan lluvia solo si el presentador lo habilita, y una sola vez cada 30 s para toda la sala;
@@ -185,12 +185,12 @@ la ronda siguiente: el motor recibe las tablas del Módulo 1 con el Δ flota y e
     la sala admite hasta 60 participantes;
   - el panel escribe todo texto con `textContent`, así que un nombre con HTML no se ejecuta;
   - cuerpo de petición máximo de 16 KB; un `Content-Length` inválido se rechaza.
-- **LLM:** redacta los mensajes que van a Telegram; el panel muestra la plantilla. Tope de gasto: 30 redacciones por sesión (~$0.10 con Sonnet; ~$0.18 con Opus, el modelo por defecto). Después, plantilla.
+- **LLM:** redacta los mensajes que van a Telegram; el panel muestra la plantilla. Tope de gasto: 30 redacciones por sesión (~$0.006 con Haiku, el modelo por defecto; ~$0.10 con Sonnet). Después, plantilla.
 - **Aislamiento:** una prueba compara el hash de todos los archivos de datos de los tres módulos antes y después de una
-  simulación completa y de Ciudad B. La única excepción es deliberada: **"Enviar alerta REAL"** ejecuta el agente del Módulo 3
-  con el clima de ahora y, como cualquier corrida real, escribe en `logs/` y envía al grupo.
+  simulación completa y de Ciudad B. Las únicas excepciones son deliberadas: **"Enviar ejemplo a Telegram"** y **"Enviar con el clima REAL"** ejecutan el
+  agente del Módulo 3 (tormenta simulada o clima de ahora) y, como cualquier corrida del agente, escriben en `logs/` y envían al grupo.
 
-## 7. Pruebas (`demo/tests`, 24, sin red)
+## 7. Pruebas (`demo/tests`, 26, sin red)
 
 | Área | Qué fija |
 |---|---|
@@ -202,15 +202,15 @@ la ronda siguiente: el motor recibe las tablas del Módulo 1 con el Δ flota y e
 | Aprendizaje | Converge al valor del mundo; una tormenta larga no da confianza falsa; Δ zona solo aprende de horas sin pago y k solo de horas con pago, una vez por evento; el motor recibe lo aprendido sin mutar las tablas originales |
 | Ciudad B | Promedia muchas ciudades con banda p10–p90; el a priori ayuda en la parecida; en la distinta, los datos propios lo corrigen y el arranque deja de importar; "desde cuándo gana" excluye la tormenta 0 y los cruces que se revierten |
 | Bot | Tarjetas con botones (3 + consolidado); una sola aprobación; edición de la tarjeta; el token no aparece en lo enviado; una tarjeta de una sesión anterior no decide |
-| Servidor | Estado responde; acciones del presentador sin clave o con clave mala → 403; cuerpos o claves malformados se rechazan sin tumbar la conexión |
+| Servidor | Estado responde; con `DEMO_CLAVE` definida, acciones del presentador sin clave o con clave mala → 403; sin `DEMO_CLAVE`, el panel local controla; el envío de ejemplo corre el agente con tormenta simulada y el real con `--confirmar-sin-riesgo`; cuerpos o claves malformados se rechazan sin tumbar la conexión |
 | Aislamiento | Los datos de los tres módulos no cambian |
 
 ## 8. Cómo se ve
 
 Capturas reales del panel (`tormenta_pico`, semilla 7, redacción con plantilla).
 
-**Controles del presentador** (solo con `?clave=`): reloj, escenario y semilla, pronóstico a 3 h, asignación de zonas, choque y
-envío real.
+**Controles del presentador** (con `DEMO_CLAVE` definida, solo con `?clave=`): envío de ejemplo a Telegram, reloj, escenario
+y semilla, pronóstico a 3 h, asignación de zonas, choque y envío con el clima real.
 
 ![Panel del presentador](capturas/panel_presentador.jpg)
 

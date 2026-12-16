@@ -265,6 +265,29 @@ def test_servidor_estado_y_permisos(demo):
         srv.shutdown()
 
 
+def test_sin_clave_el_panel_local_controla(refs, cal):
+    cfg = config_agente.construir_configuracion({})
+    abierto = servidor.Demo(refs, cal, cfg, clave="", escenario="tormenta_pico", semilla=7)
+    assert abierto.es_presentador(None) and abierto.es_presentador("cualquiera")
+    assert abierto.accion({"accion": "iniciar"}, abierto.es_presentador(None)) == {"ok": True}
+
+
+def test_envio_de_ejemplo_corre_el_agente_con_tormenta_simulada(demo, monkeypatch):
+    with pytest.raises(servidor.ErrorDecision, match="TELEGRAM"):
+        demo.accion({"accion": "envio_ejemplo"}, True)       # sin credenciales no intenta enviar
+    comandos = []
+
+    class Resultado:
+        returncode, stdout, stderr = 0, "enviado", ""
+
+    monkeypatch.setattr(servidor.subprocess, "run", lambda cmd, **kw: comandos.append(cmd) or Resultado())
+    demo._envio_real("ejemplo")
+    demo._envio_real("clima_ahora")
+    assert {"--enviar", "--demo", "--limpiar-memoria"} <= set(comandos[0]) and "--confirmar-sin-riesgo" not in comandos[0]
+    assert {"--enviar", "--confirmar-sin-riesgo", "--sin-memoria"} <= set(comandos[1]) and "--demo" not in comandos[1]
+    assert demo.envio_real["estado"] == "enviado"
+
+
 # ---------------------------------------------------------------------------- aislamiento
 def _huellas() -> dict[str, str]:
     huellas = {}

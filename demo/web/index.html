@@ -37,6 +37,12 @@
   </div>
 
   <div id="presentador" class="presentador oculto">
+    <div class="fila telegram-rapido">
+      <button id="btn-ejemplo" class="ejemplo">📲 Enviar ejemplo a Telegram</button>
+      <span class="ayuda">Tormenta simulada en hora pico: el agente del Módulo 3 redacta y envía al grupo 3 alertas y un resumen, marcados [SIMULACIÓN].</span>
+      <span id="estado-real" class="chip suave"></span>
+    </div>
+    <pre id="salida-real" class="consola oculto"></pre>
     <div class="fila">
       <button data-acc="iniciar" title="Correr el reloj">▶ Correr</button>
       <button data-acc="pausar" title="Pausar">⏸ Pausar</button>
@@ -64,10 +70,8 @@
       <label>pedidos <input id="choque-ped" type="number" min="-30" max="50" step="5" value="0"> %</label>
       <button id="btn-choque">Aplicar choque</button>
       <span class="sep"></span>
-      <button id="btn-real" class="real">Enviar alerta REAL con el clima de ahora</button>
-      <span id="estado-real" class="chip suave"></span>
+      <button id="btn-real" class="real">Enviar con el clima REAL de ahora</button>
     </div>
-    <pre id="salida-real" class="consola oculto"></pre>
   </div>
 
   <div class="grilla">
@@ -166,7 +170,7 @@
       <li><b>Cambia:</b> polígonos de zonas, tarifas base por zona y hora, sensibilidad a la lluvia por zona, umbrales por nivel.</li>
       <li><b>Se comparte:</b> el código, el motor, los prompts y el guardrail, la deduplicación y el formato del mensaje.</li>
       <li><b>Ciudad nueva sin historia:</b> arranca con la distribución de las ciudades conocidas (media y variación entre zonas) y se ajusta con sus propias tormentas.</li>
-      <li><b>Costo:</b> 100 ciudades × 40 alertas al día (supuesto de volumen) × $0.003 por alerta (medido con Sonnet en el Módulo 3) ≈ <b>$12 al día</b> en IA.</li>
+      <li><b>Costo:</b> 100 ciudades × 40 alertas al día (supuesto de volumen) × $0.0002 por alerta (medido con Haiku en el Módulo 3) ≈ <b>$0.80 al día</b> en IA ($12 con Sonnet).</li>
     </ul>
   </div>
 </section>

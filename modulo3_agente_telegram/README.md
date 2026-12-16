@@ -16,7 +16,7 @@ Telegram: 3 mensajes individuales + 1 consolidado
 
 ## El mensaje
 
-Salida real de `python modulo3_agente_telegram/agente.py --demo`, redactada con `claude-sonnet-5-5`:
+Salida real de `python modulo3_agente_telegram/agente.py --demo`, redactada con `claude-sonnet-5-5` (con `claude-haiku-5-5`, el modelo por defecto, sale el mismo formato):
 
 ```
 [SIMULACIÓN]
@@ -68,13 +68,15 @@ Medido con 4 alertas reales de la demo (`tormenta_pico`):
 
 | Modelo (`LLM_MODEL`) | Costo por alerta | Latencia mediana | Pasó el guardrail |
 |---|---|---|---|
-| `claude-haiku-5-5` | ~$0.0002 USD | 1.6 s | 4 de 4 |
-| `claude-sonnet-5-5` (recomendado) | ~$0.003 USD | 1.9 s | 4 de 4 |
-| `claude-opus-5-5` (predeterminado si no se define) | ~$0.006 USD | 2.2 s | 4 de 4 |
+| `claude-haiku-5-5` (predeterminado) | ~$0.0002 USD | 1.6 s | 4 de 4 |
+| `claude-sonnet-5-5` | ~$0.003 USD | 1.9 s | 4 de 4 |
+| `claude-opus-5-5` | ~$0.006 USD | 2.2 s | 4 de 4 |
 
-**Un ciclo completo** (3 mensajes con LLM y un consolidado por plantilla) cuesta ~$0.01 USD con Sonnet.
+**Por qué Haiku:** la tarea de la IA es corta (dos frases en un JSON fijo) y las cifras no las escribe ella: el guardrail revisa cada número. Los tres modelos pasaron 4 de 4; Haiku es el más rápido y cuesta ~15 veces menos que Sonnet.
 
-**Un día de tormenta como el 8 de marzo** (42 alertas) cuesta ~$0.13 USD.
+**Un ciclo completo** (3 mensajes con LLM y un consolidado por plantilla) cuesta ~$0.0006 USD con Haiku.
+
+**Un día de tormenta como el 8 de marzo** (42 alertas) cuesta ~$0.01 USD con Haiku (~$0.13 con Sonnet).
 
 **Ollama en local** no tiene costo de API, pero en un portátil sin GPU tarda decenas de segundos por alerta.
 
@@ -87,7 +89,7 @@ Copia `.env.example` como `.env`, en la carpeta `repository/`, y completa:
 | Variable | Para qué |
 |---|---|
 | `ANTHROPIC_API_KEY` | API de Anthropic. Sin ella, el agente redacta con plantilla. |
-| `LLM_MODEL` | Opcional: `claude-sonnet-5-5`, `claude-haiku-5-5` o `claude-opus-5-5`. |
+| `LLM_MODEL` | Opcional: `claude-haiku-5-5` (por defecto), `claude-sonnet-5-5` o `claude-opus-5-5`. |
 | `TELEGRAM_BOT_TOKEN` | Token de @BotFather, con la forma `<número>:<clave>`. |
 | `TELEGRAM_CHAT_ID` | Chat, grupo o canal donde llegan las alertas. |
 | `ALERT_COOLDOWN_HOURS` | Ventana de memoria (por defecto 3 h). |

@@ -229,4 +229,4 @@ El 8 de marzo, con 14 zonas en tormenta, esto dejó 3 alertas por zona: pre-aler
 - El motor ya es una función de tablas por zona: base, sensibilidad, k y polígonos. Agregar una ciudad es generar sus tablas con el mismo notebook.
 - **Ciudad nueva sin historia:** arranca con los parámetros de una ciudad parecida y se recalibra con sus propios eventos. Es una actualización bayesiana: el peso de los datos propios crece con cada tormenta. La herramienta de demostración lo muestra con datos simulados de una "Ciudad B".
 - **En producción:** una corrida por ciudad cada 15–30 min. Open-Meteo acepta cientos de puntos por petición. La memoria pasa a una base clave-valor por `ciudad:zona` y cada ciudad tiene su canal de Telegram.
-- **Costo:** con ~$0.003 por alerta, 100 ciudades con 40 alertas diarias costarían ~$12 USD al día.
+- **Costo:** con ~$0.0002 por alerta (Haiku, medido), 100 ciudades con 40 alertas diarias costarían ~$0.80 USD al día (~$12 con Sonnet).
