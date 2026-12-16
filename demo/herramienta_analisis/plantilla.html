@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balance operacional Monterrey · Herramienta de análisis</title>
+<style>
+:root{
+  --azul:#257de0;--azul-2:#1757ac;--naranja:#f47230;--rojo:#d9442a;--aqua:#1f9d74;--ambar:#e0a100;--gris:#9c9c9c;
+  --texto:#191919;--texto-2:#5c5c5c;--borde:#e3e3e3;--fondo:#f6f7f9;--panel:#ffffff;--suave:#eef4fd;
+  --sobre:#e0a100;--holgura:#9ec9f5;--sano:#1f9d74;--tension:#f4a26b;--sat:#d9442a;
+  --base:14px;
+}
+*{box-sizing:border-box}
+html{font-size:var(--base)}
+body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--texto);background:var(--fondo);line-height:1.45}
+header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--borde)}
+.barra{display:flex;align-items:center;gap:1.2rem;padding:.6rem 1.2rem}
+.barra h1{font-size:1.05rem;margin:0;white-space:nowrap}
+.barra h1 span{color:var(--texto-2);font-weight:400}
+nav{display:flex;gap:.15rem;flex-wrap:wrap;flex:1}
+nav button{border:0;background:none;padding:.45rem .75rem;border-radius:6px;font:inherit;color:var(--texto-2);cursor:pointer}
+nav button:hover{background:var(--fondo)}
+nav button.activo{background:var(--suave);color:var(--azul-2);font-weight:600}
+.herr{display:flex;gap:.4rem}
+.btn{border:1px solid var(--borde);background:#fff;border-radius:6px;padding:.35rem .65rem;font:inherit;font-size:.9rem;cursor:pointer;color:var(--texto)}
+.btn:hover{border-color:var(--azul)}
+.btn.prim{background:var(--azul);border-color:var(--azul);color:#fff}
+.btn.mini{padding:.15rem .45rem;font-size:.8rem}
+main{padding:1rem 1.2rem 3rem}
+.vista{display:none}.vista.activa{display:block}
+.grid-explorar{display:grid;grid-template-columns:285px 1fr;gap:1rem;align-items:start}
+aside.filtros{position:sticky;top:3.6rem;max-height:calc(100vh - 4.6rem);overflow:auto;background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:.8rem .9rem}
+.filtros h2{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--texto-2);margin:.9rem 0 .35rem}
+.filtros h2:first-child{margin-top:0}
+.filtros select,.filtros input[type=number]{width:100%;font:inherit;padding:.25rem .35rem;border:1px solid var(--borde);border-radius:6px;background:#fff}
+.fila{display:flex;gap:.35rem;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:.25rem}
+.chip{border:1px solid var(--borde);background:#fff;border-radius:999px;padding:.12rem .55rem;font-size:.82rem;cursor:pointer;user-select:none}
+.chip.on{background:var(--azul);border-color:var(--azul);color:#fff}
+.zonas-lista{display:grid;grid-template-columns:1fr;gap:.05rem;font-size:.86rem}
+.zonas-lista label{display:flex;gap:.35rem;align-items:center;cursor:pointer}
+.tag{font-size:.68rem;padding:0 .35rem;border-radius:4px;margin-left:auto}
+.tag.Crítica{background:#fde3dc;color:#a8321e}.tag.Alta{background:#fdf0cf;color:#8a6200}.tag.Normal{background:#e6effb;color:#1757ac}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.6rem;margin-bottom:1rem}
+.kpi{background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:.6rem .75rem}
+.kpi .v{font-size:1.45rem;font-weight:650;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:.78rem;color:var(--texto-2)}
+.kpi .s{font-size:.75rem;color:var(--texto-2)}
+.tarjeta{background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:.9rem 1rem;margin-bottom:1rem}
+.tarjeta h2{font-size:1rem;margin:0 0 .2rem}
+.tarjeta .sub{font-size:.85rem;color:var(--texto-2);margin:0 0 .6rem}
+.cabecera{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;flex-wrap:wrap}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.dos>.tarjeta{margin-bottom:0}
+svg text{font-family:inherit}
+canvas#disp{width:100%;display:block}
+#mapa svg{max-height:470px}
+#mapa text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+.tooltip{position:fixed;pointer-events:none;background:#191919;color:#fff;font-size:.8rem;padding:.4rem .55rem;border-radius:6px;z-index:50;display:none;max-width:280px;line-height:1.35}
+table.datos{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}
+table.datos th,table.datos td{padding:.32rem .5rem;border-bottom:1px solid var(--borde);text-align:right}
+table.datos th:first-child,table.datos td:first-child{text-align:left}
+table.datos th{font-size:.76rem;color:var(--texto-2);font-weight:600;text-transform:uppercase;letter-spacing:.02em}
+.positivo{color:#a8321e}.negativo{color:#1757ac}
+.aviso{background:#fff8e6;border:1px solid #f3dc9b;border-radius:8px;padding:.6rem .8rem;font-size:.9rem;margin-bottom:1rem}
+.caso-activo{background:var(--suave);border:1px solid #c9ddf7;border-radius:10px;padding:.8rem 1rem;margin-bottom:1rem;display:none}
+.caso-activo h3{margin:0 0 .3rem;font-size:1rem}
+.caso-activo p{margin:.2rem 0;font-size:.92rem}
+.leyenda{display:flex;gap:.8rem;flex-wrap:wrap;font-size:.8rem;color:var(--texto-2);margin-top:.4rem}
+.leyenda i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.casos{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:1rem}
+.caso{background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:1rem;display:flex;flex-direction:column;gap:.45rem}
+.caso h3{margin:0;font-size:1rem}
+.caso .preg{font-size:.75rem;font-weight:600;color:var(--azul-2)}
+.caso p{margin:0;font-size:.9rem;color:var(--texto-2)}
+.caso .acciones{margin-top:auto;display:flex;gap:.4rem;padding-top:.4rem}
+.preguntas details{background:var(--panel);border:1px solid var(--borde);border-radius:10px;margin-bottom:.8rem;padding:.2rem 1rem}
+.preguntas summary{cursor:pointer;padding:.7rem 0;font-weight:600;font-size:1rem}
+.preguntas .resp{font-size:1.02rem;background:var(--suave);border-left:3px solid var(--azul);padding:.55rem .8rem;border-radius:0 6px 6px 0;margin:.2rem 0 .7rem}
+.preguntas ul{margin:.3rem 0 .8rem;padding-left:1.2rem}.preguntas li{margin:.2rem 0}
+.motor{display:grid;grid-template-columns:300px 1fr;gap:1rem;align-items:start}
+.motor label{display:block;font-size:.82rem;color:var(--texto-2);margin:.55rem 0 .15rem}
+.motor select,.motor input{width:100%;font:inherit;padding:.3rem .4rem;border:1px solid var(--borde);border-radius:6px}
+.pasos{counter-reset:p;font-size:.93rem}
+.pasos div{padding:.4rem 0 .4rem 2rem;position:relative;border-bottom:1px dashed var(--borde)}
+.pasos div::before{counter-increment:p;content:counter(p);position:absolute;left:0;top:.4rem;width:1.4rem;height:1.4rem;border-radius:50%;background:var(--suave);color:var(--azul-2);font-size:.78rem;display:grid;place-items:center;font-weight:700}
+code,.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:.88em;background:#f2f2f2;padding:.05rem .3rem;border-radius:4px}
+.nivel{display:inline-block;padding:.1rem .5rem;border-radius:5px;font-weight:700;font-size:.85rem}
+.nivel.SIN{background:#e9f6f1;color:#1f7a5c}.nivel.MEDIO{background:#fdf0cf;color:#8a6200}.nivel.ALTO{background:#fde3d2;color:#b4501d}.nivel.CRÍTICO{background:#fbd5cc;color:#a8321e}
+.glosario-barra{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem}
+.glosario-barra input{flex:1;min-width:240px;font:inherit;padding:.5rem .7rem;border:1px solid var(--borde);border-radius:8px}
+.terminos{columns:2;column-gap:1rem}
+.termino{break-inside:avoid;background:var(--panel);border:1px solid var(--borde);border-radius:10px;padding:.75rem .9rem;margin-bottom:1rem}
+.termino h4{margin:0;font-size:1rem}
+.termino .cat{font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;color:var(--texto-2)}
+.termino p{margin:.35rem 0 0;font-size:.92rem}
+.termino .ej{background:var(--fondo);border-radius:6px;padding:.4rem .55rem;margin-top:.45rem;font-size:.88rem}
+.termino .ej b{color:var(--azul-2)}
+.termino .pq{font-size:.85rem;color:var(--texto-2);margin-top:.35rem;font-style:italic}
+.flujo{display:flex;flex-wrap:wrap;gap:.4rem;align-items:stretch;margin:.4rem 0 .6rem}
+.flujo .caja{flex:1;min-width:130px;border:1px solid var(--borde);border-radius:8px;padding:.5rem .6rem;background:#fff;font-size:.83rem}
+.flujo .caja b{display:block;font-size:.9rem;margin-bottom:.15rem}
+.flujo .caja.m1{border-top:3px solid var(--azul)}.flujo .caja.m2{border-top:3px solid var(--naranja)}.flujo .caja.m3{border-top:3px solid var(--aqua)}.flujo .caja.ext{border-top:3px solid var(--gris)}
+.flujo .flecha{align-self:center;color:var(--texto-2)}
+.linea-tiempo{border-left:2px solid var(--borde);margin-left:.5rem;padding-left:1.2rem}
+.etapa{position:relative;margin-bottom:1.1rem}
+.etapa::before{content:"";position:absolute;left:-1.62rem;top:.3rem;width:.8rem;height:.8rem;border-radius:50%;background:var(--azul);border:2px solid #fff;box-shadow:0 0 0 1px var(--azul)}
+.etapa h3{margin:0;font-size:1rem}
+.etapa p{margin:.2rem 0;font-size:.92rem}
+.etapa .art{font-size:.82rem;color:var(--texto-2)}
+.pie{font-size:.78rem;color:var(--texto-2);margin-top:.4rem}
+body.presentacion{--base:17px}
+@media (max-width:1100px){.grid-explorar,.motor{grid-template-columns:1fr}aside.filtros{position:static;max-height:none}.dos{grid-template-columns:1fr}.terminos{columns:1}}
+</style>
+</head>
+<body>
+<header>
+  <div class="barra">
+    <h1>Balance operacional · Monterrey <span>marzo 2024</span></h1>
+    <nav id="nav">
+      <button data-v="explorar" class="activo">Explorador</button>
+      <button data-v="casos">Casos de uso</button>
+      <button data-v="preguntas">P1–P5</button>
+      <button data-v="motor">Motor X → Y</button>
+      <button data-v="glosario">Glosario</button>
+      <button data-v="proceso">Proceso e ingeniería</button>
+    </nav>
+    <div class="herr"><button class="btn" id="modoPres" title="Agranda la letra para proyectar">Modo presentación</button></div>
+  </div>
+</header>
+<div class="tooltip" id="tt"></div>
+<main>
+
+<!-- =============================================================== EXPLORADOR -->
+<section class="vista activa" id="v-explorar">
+  <div class="grid-explorar">
+    <aside class="filtros" id="filtros">
+      <div class="fila" style="justify-content:space-between"><b>Filtros</b><button class="btn mini" id="limpiar">Quitar filtros</button></div>
+      <h2>Zonas</h2>
+      <div class="fila" style="margin-bottom:.3rem"><button class="btn mini" data-zsel="todas">Todas</button><button class="btn mini" data-zsel="ninguna">Ninguna</button><button class="btn mini" data-zsel="sensibles">Críticas y altas</button></div>
+      <div class="zonas-lista" id="fZonas"></div>
+      <h2>Horas del día</h2>
+      <div class="fila"><input type="number" id="fH0" min="0" max="23" value="0"><span>a</span><input type="number" id="fH1" min="0" max="23" value="23"></div>
+      <div class="chips" style="margin-top:.35rem" id="fHorasRap">
+        <span class="chip" data-h="todas">Todas</span><span class="chip" data-h="pico">Pico</span><span class="chip" data-h="valle">Fuera de pico</span><span class="chip" data-h="12-14">Almuerzo</span><span class="chip" data-h="19-21">Cena</span><span class="chip" data-h="0-6">Madrugada</span>
+      </div>
+      <h2>Días de marzo</h2>
+      <div class="fila"><input type="number" id="fD0" min="1" max="30" value="1"><span>a</span><input type="number" id="fD1" min="1" max="30" value="30"></div>
+      <select id="fTipoDia" style="margin-top:.35rem"><option value="">Todos los días</option><option>Semana laboral</option><option>Fin de semana</option></select>
+      <select id="fQuincena" style="margin-top:.35rem"><option value="">Ambas quincenas</option><option>Q1 (1-15)</option><option>Q2 (16-31)</option></select>
+      <h2>Clima (mm/h)</h2>
+      <div class="chips" id="fBins"></div>
+      <select id="fBono" style="margin-top:.35rem"><option value="">Lluvias con y sin bono</option><option value="0">Solo tormentas sin bono</option><option value="1">Solo tormentas con bono</option></select>
+      <h2>Pago</h2>
+      <select id="fTarifa"><option value="">Cualquier tarifa</option><option value="base">Tarifa base (≤ 62 MXN)</option><option value="recargo">Con recargo o bono (> 62 MXN)</option></select>
+      <div class="fila" style="margin-top:.35rem"><input type="number" id="fE0" step="1" placeholder="mín"><span>a</span><input type="number" id="fE1" step="1" placeholder="máx"><span style="font-size:.8rem">MXN</span></div>
+      <h2>Estado del ratio</h2>
+      <div class="chips" id="fEstados"></div>
+      <h2>Comparar grupos</h2>
+      <div class="fila"><button class="btn mini" id="guardarA">Guardar filtro como A</button><button class="btn mini" id="guardarB">como B</button></div>
+      <p class="pie">Fija un filtro como A, cambia los filtros y fíjalo como B. La comparación aparece arriba de los gráficos.</p>
+    </aside>
+
+    <div>
+      <div class="caso-activo" id="casoActivo"></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="tarjeta" id="compara" style="display:none"></div>
+
+      <div class="tarjeta">
+        <div class="cabecera">
+          <div><h2 id="tHeat">Mapa zona × hora</h2><p class="sub">Clic en una celda para ver el detalle de esa zona y hora.</p></div>
+          <div class="fila"><span style="font-size:.85rem;color:var(--texto-2)">Métrica</span><select id="metrica"></select></div>
+        </div>
+        <div id="heat"></div>
+        <div id="detalleCelda"></div>
+      </div>
+
+      <div class="dos">
+        <div class="tarjeta">
+          <h2>Mapa de zonas</h2><p class="sub" id="subMapa">Misma métrica del mapa de calor, sobre los polígonos del caso.</p>
+          <div id="mapa"></div>
+        </div>
+        <div class="tarjeta">
+          <h2>Estado de la operación por hora</h2><p class="sub">Proporción de horas-zona en cada estado del ratio.</p>
+          <div id="estados"></div>
+          <div class="leyenda" id="leyEstados"></div>
+        </div>
+      </div>
+      <div style="height:1rem"></div>
+      <div class="dos">
+        <div class="tarjeta">
+          <h2>Demanda y oferta por hora</h2><p class="sub">Promedio por zona-hora en la selección. La brecha entre ambas líneas es la presión.</p>
+          <div id="curva"></div>
+        </div>
+        <div class="tarjeta">
+          <div class="cabecera"><div><h2>Día a día</h2><p class="sub">Barras grises: lluvia máxima del día (mm/h).</p></div><select id="metricaDia"></select></div>
+          <div id="diario"></div>
+        </div>
+      </div>
+      <div style="height:1rem"></div>
+      <div class="tarjeta">
+        <div class="cabecera">
+          <div><h2>Relación entre variables</h2><p class="sub" id="subDisp">Cada punto es una hora-zona. La línea es la regresión lineal (mínimos cuadrados).</p></div>
+          <div class="fila" style="flex-wrap:wrap">
+            <span style="font-size:.85rem">X</span><select id="dx"></select>
+            <span style="font-size:.85rem">Y</span><select id="dy"></select>
+            <span style="font-size:.85rem">Color</span><select id="dc"><option value="pico">Pico / valle</option><option value="lluvia">Lluvia</option><option value="estado">Estado del ratio</option><option value="tarifa">Tarifa</option></select>
+          </div>
+        </div>
+        <canvas id="disp" height="380"></canvas>
+        <div class="leyenda" id="leyDisp"></div>
+      </div>
+      <div class="tarjeta">
+        <div class="cabecera"><div><h2>Celdas zona-hora de la selección</h2><p class="sub">Ordenadas por la métrica elegida arriba. Exporta las filas filtradas para revisarlas en Excel.</p></div><button class="btn" id="exportar">Exportar CSV filtrado</button></div>
+        <div id="tablaTop"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =============================================================== CASOS -->
+<section class="vista" id="v-casos">
+  <div class="aviso">Cada caso aplica los filtros en el <b>Explorador</b> y deja arriba qué mirar y qué responde. Los casos con dos grupos llenan el comparador A/B.</div>
+  <div class="casos" id="listaCasos"></div>
+</section>
+
+<!-- =============================================================== PREGUNTAS -->
+<section class="vista preguntas" id="v-preguntas"></section>
+
+<!-- =============================================================== MOTOR -->
+<section class="vista" id="v-motor">
+  <div class="motor">
+    <div class="tarjeta">
+      <h2>Escenario</h2>
+      <p class="sub">Lo que el motor recibe de Open-Meteo para una zona y hora.</p>
+      <label>Zona</label><select id="mZona"></select>
+      <label>Hora objetivo</label><select id="mHora"></select>
+      <label>Tipo de día</label><select id="mDia"><option>Semana laboral</option><option>Fin de semana</option></select>
+      <label>Lluvia pronosticada (mm/h): <b id="mMmV"></b></label><input type="range" id="mMm" min="0" max="12" step="0.1" value="7">
+      <label>Pago que se evalúa (MXN): <b id="mPagoV"></b></label><input type="range" id="mPago" min="50" max="100" step="1" value="55">
+      <p class="pie">Umbrales: alerta desde ratio 1.5 con ≥ 3 pedidos; MEDIO &lt; 1.8 ≤ ALTO &lt; 2.4 ≤ CRÍTICO. Zona crítica con ≥ 2 mm/h: mínimo ALTO.</p>
+    </div>
+    <div>
+      <div class="kpis" id="mKpis"></div>
+      <div class="dos">
+        <div class="tarjeta"><h2>Cálculo paso a paso</h2><p class="sub">Lo que tendrías que poder explicar en el pizarrón.</p><div class="pasos" id="mPasos"></div></div>
+        <div class="tarjeta"><h2>Ratio esperado según el pago</h2><p class="sub">Con la lluvia elegida. La línea vertical es el pago evaluado.</p><div id="mCurva"></div></div>
+      </div>
+      <div style="height:1rem"></div>
+      <div class="tarjeta"><h2>Todas las zonas con esta lluvia y hora</h2><p class="sub">Así se ve el lote que el motor le pasaría al agente.</p><div id="mTabla"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- =============================================================== GLOSARIO -->
+<section class="vista" id="v-glosario">
+  <div class="glosario-barra"><input id="gBuscar" placeholder="Buscar término, por ejemplo: bootstrap, confusora, recall, guardrail…"><div class="chips" id="gCats"></div></div>
+  <p class="pie" id="gCuenta"></p>
+  <div class="terminos" id="gLista"></div>
+</section>
+
+<!-- =============================================================== PROCESO -->
+<section class="vista" id="v-proceso"></section>
+
+
+</main>
+
+<script>
+"use strict";
+const D = /*__DATOS__*/null;
+
+/* ------------------------------------------------------------ Datos derivados por fila */
+const F = D.filas, N = F.z.length;
+const UMBRAL = {sobre: 0.5, sanoMin: 0.9, sanoMax: 1.2, sat: 1.8};
+const PICO = new Set([12, 13, 14, 19, 20, 21]);
+const TARIFA_BASE_MAX = 62;
+const BINS = ["0", "0-0.5", "0.5-2", "2-5", "5-8", ">8"];
+const BIN_NOMBRE = {"0": "Seco", "0-0.5": "Llovizna < 0.5", "0.5-2": "0.5–2", "2-5": "2–5", "5-8": "5–8", ">8": "> 8"};
+const ESTADOS = [
+  {id: "sobre", nombre: "Sobre-oferta (< 0.5)", color: "var(--sobre)", hex: "#e0a100"},
+  {id: "holgura", nombre: "Holgura (0.5–0.9)", color: "var(--holgura)", hex: "#9ec9f5"},
+  {id: "sano", nombre: "Saludable (0.9–1.2)", color: "var(--sano)", hex: "#1f9d74"},
+  {id: "tension", nombre: "Tensión (1.2–1.8)", color: "var(--tension)", hex: "#f4a26b"},
+  {id: "sat", nombre: "Saturación (> 1.8)", color: "var(--sat)", hex: "#d9442a"},
+];
+const binDe = p => p === 0 ? 0 : p < 0.5 ? 1 : p < 2 ? 2 : p < 5 ? 3 : p < 8 ? 4 : 5;
+const estadoDe = q => q < 0.5 ? 0 : q < 0.9 ? 1 : q <= 1.2 ? 2 : q <= 1.8 ? 3 : 4;
+const R = {ratio: new Float64Array(N), bin: new Uint8Array(N), est: new Uint8Array(N), riesgo: new Float64Array(N), extra: new Float64Array(N),
+           drt: new Float64Array(N), dped: new Float64Array(N), dratio: new Float64Array(N), pico: new Uint8Array(N), lluvia: new Uint8Array(N)};
+for (let i = 0; i < N; i++) {
+  const q = F.o[i] / F.r[i];
+  R.ratio[i] = q; R.bin[i] = binDe(F.p[i]); R.est[i] = estadoDe(q);
+  R.riesgo[i] = Math.max(0, F.o[i] - 1.2 * F.r[i]);
+  R.extra[i] = F.e[i] - F.tb[i];
+  R.drt[i] = F.r[i] / F.rb[i] - 1; R.dped[i] = F.o[i] / F.pb[i] - 1;
+  R.dratio[i] = q - F.pb[i] / F.rb[i];
+  R.pico[i] = PICO.has(F.h[i]) ? 1 : 0; R.lluvia[i] = F.p[i] >= 0.5 ? 1 : 0;
+}
+const NIVEL_ZONA = {};
+(() => {  // nivel de sensibilidad por zona: Δ ratio medio en lluvias sin bono (mismos cortes del notebook)
+  const s = {}, n = {};
+  for (let i = 0; i < N; i++) if (R.lluvia[i] && !F.bono[i]) { const z = F.z[i]; s[z] = (s[z] || 0) + R.dratio[i]; n[z] = (n[z] || 0) + 1; }
+  D.zonas.forEach((z, k) => { const v = s[k] / n[k]; NIVEL_ZONA[z] = v > 1.0 ? "Crítica" : v > 0.65 ? "Alta" : "Normal"; });
+})();
+
+/* ------------------------------------------------------------ Utilidades */
+const $ = s => document.querySelector(s);
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? "–" : v.toLocaleString("es-MX", {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = (v, d = 0) => v == null || !isFinite(v) ? "–" : (v * 100).toLocaleString("es-MX", {maximumFractionDigits: d}) + " %";
+const signo = (v, d = 0) => (v > 0 ? "+" : "") + fmt(v, d);
+const el = (tag, attrs = {}, html = "") => { const e = document.createElement(tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); e.innerHTML = html; return e; };
+const SVG = "http://www.w3.org/2000/svg";
+function svg(w, h) { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.setAttribute("width", "100%"); return s; }
+function add(parent, tag, attrs = {}, text) { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; parent.appendChild(e); return e; }
+const tt = $("#tt");
+function tip(e, html) { tt.innerHTML = html; tt.style.display = "block"; const x = Math.min(e.clientX + 14, innerWidth - 300); tt.style.left = x + "px"; tt.style.top = (e.clientY + 14) + "px"; }
+function sinTip() { tt.style.display = "none"; }
+function rampa(t) {  // azul secuencial
+  const c = [[244, 248, 253], [157, 200, 247], [51, 140, 237], [23, 87, 172], [14, 61, 126]];
+  t = Math.max(0, Math.min(1, t)); const x = t * (c.length - 1), i = Math.min(Math.floor(x), c.length - 2), f = x - i;
+  const m = c[i].map((v, k) => Math.round(v + (c[i + 1][k] - v) * f)); return `rgb(${m})`;
+}
+const textoSobre = t => t > 0.55 ? "#fff" : "#191919";
+
+/* ------------------------------------------------------------ Estado de filtros */
+const FILTRO0 = () => ({zonas: new Set(D.zonas.map((_, i) => i)), h0: 0, h1: 23, d0: 1, d1: 30, tipo: "", quincena: "", bins: new Set([0, 1, 2, 3, 4, 5]),
+                        bono: "", tarifa: "", e0: null, e1: null, estados: new Set([0, 1, 2, 3, 4]), soloPico: null});
+let filtro = FILTRO0();
+let grupoA = null, grupoB = null;
+
+function seleccion(f = filtro) {
+  const idx = [];
+  for (let i = 0; i < N; i++) {
+    if (!f.zonas.has(F.z[i])) continue;
+    const h = F.h[i]; if (h < f.h0 || h > f.h1) continue;
+    if (f.soloPico === true && !R.pico[i]) continue;
+    if (f.soloPico === false && R.pico[i]) continue;
+    const d = F.d[i] + 1; if (d < f.d0 || d > f.d1) continue;
+    const dia = D.dias[F.d[i]];
+    if (f.tipo && dia.day_type !== f.tipo) continue;
+    if (f.quincena && dia.quincena !== f.quincena) continue;
+    if (!f.bins.has(R.bin[i])) continue;
+    if (f.bono !== "" && R.lluvia[i] && String(F.bono[i]) !== f.bono) continue;
+    if (f.tarifa === "base" && F.e[i] > TARIFA_BASE_MAX) continue;
+    if (f.tarifa === "recargo" && F.e[i] <= TARIFA_BASE_MAX) continue;
+    if (f.e0 != null && F.e[i] < f.e0) continue;
+    if (f.e1 != null && F.e[i] > f.e1) continue;
+    if (!f.estados.has(R.est[i])) continue;
+    idx.push(i);
+  }
+  return idx;
+}
+
+function resumen(idx) {
+  let o = 0, r = 0, q = 0, sat = 0, sob = 0, sano = 0, ries = 0, e = 0, gasto = 0, drt = 0, dped = 0;
+  for (const i of idx) { o += F.o[i]; r += F.r[i]; q += R.ratio[i]; ries += R.riesgo[i]; e += F.e[i]; gasto += F.e[i] * F.o[i];
+    drt += R.drt[i]; dped += R.dped[i]; const s = R.est[i]; if (s === 4) sat++; else if (s === 0) sob++; else if (s === 2) sano++; }
+  const n = idx.length;
+  return {n, o, r, ratioAgg: o / r, ratioProm: q / n, pctSat: sat / n, sat, pctSob: sob / n, pctSano: sano / n, riesgo: ries,
+          earnings: e / n, gasto, pedidos: o / n, rt: r / n, drt: drt / n, dped: dped / n};
+}
+
+const METRICAS = {
+  pctSat: {nombre: "% de horas saturadas (> 1.8)", fmt: v => pct(v), d: 0},
+  pctSob: {nombre: "% de horas en sobre-oferta (< 0.5)", fmt: v => pct(v)},
+  ratioAgg: {nombre: "Ratio agregado (Σ pedidos / Σ repartidores)", fmt: v => fmt(v, 2)},
+  ratioProm: {nombre: "Ratio promedio", fmt: v => fmt(v, 2)},
+  riesgo: {nombre: "Pedidos en riesgo (suma)", fmt: v => fmt(v)},
+  pedidos: {nombre: "Pedidos por hora-zona", fmt: v => fmt(v, 1)},
+  rt: {nombre: "Repartidores por hora-zona", fmt: v => fmt(v, 1)},
+  earnings: {nombre: "Earnings medio (MXN por pedido)", fmt: v => fmt(v, 1)},
+  drt: {nombre: "Δ repartidores vs. seco a tarifa base", fmt: v => pct(v)},
+  dped: {nombre: "Δ pedidos vs. seco misma zona-hora", fmt: v => pct(v)},
+  n: {nombre: "Horas-zona en la selección", fmt: v => fmt(v)},
+};
+
+function agrupar(idx, clave, nClaves) {
+  const g = Array.from({length: nClaves}, () => []);
+  for (const i of idx) g[clave(i)].push(i);
+  return g.map(resumen);
+}
+
+/* ------------------------------------------------------------ Panel de filtros */
+function construirFiltros() {
+  const cont = $("#fZonas"); cont.innerHTML = "";
+  D.zonas.forEach((z, i) => {
+    const lab = el("label", {}, `<input type="checkbox" data-z="${i}" ${filtro.zonas.has(i) ? "checked" : ""}> ${z.replace("MTY_", "")} <span class="tag ${NIVEL_ZONA[z]}">${NIVEL_ZONA[z]}</span>`);
+    cont.appendChild(lab);
+  });
+  cont.onchange = e => { const i = +e.target.dataset.z; e.target.checked ? filtro.zonas.add(i) : filtro.zonas.delete(i); actualizar(); };
+  $("#fBins").innerHTML = BINS.map((b, i) => `<span class="chip ${filtro.bins.has(i) ? "on" : ""}" data-b="${i}">${BIN_NOMBRE[b]}</span>`).join("");
+  $("#fEstados").innerHTML = ESTADOS.map((s, i) => `<span class="chip ${filtro.estados.has(i) ? "on" : ""}" data-s="${i}">${s.nombre}</span>`).join("");
+  $("#fH0").value = filtro.h0; $("#fH1").value = filtro.h1; $("#fD0").value = filtro.d0; $("#fD1").value = filtro.d1;
+  $("#fTipoDia").value = filtro.tipo; $("#fQuincena").value = filtro.quincena; $("#fBono").value = filtro.bono; $("#fTarifa").value = filtro.tarifa;
+  $("#fE0").value = filtro.e0 ?? ""; $("#fE1").value = filtro.e1 ?? "";
+  document.querySelectorAll("#fHorasRap .chip").forEach(c => c.classList.toggle("on",
+    (c.dataset.h === "pico" && filtro.soloPico === true) || (c.dataset.h === "valle" && filtro.soloPico === false)));
+}
+function enlazarFiltros() {
+  $("#fBins").onclick = e => { const b = e.target.dataset.b; if (b == null) return; const i = +b; filtro.bins.has(i) ? filtro.bins.delete(i) : filtro.bins.add(i); construirFiltros(); actualizar(); };
+  $("#fEstados").onclick = e => { const s = e.target.dataset.s; if (s == null) return; const i = +s; filtro.estados.has(i) ? filtro.estados.delete(i) : filtro.estados.add(i); construirFiltros(); actualizar(); };
+  const num = (id, k, min, max) => $(id).onchange = e => { let v = e.target.value === "" ? null : +e.target.value; if (v != null && min != null) v = Math.max(min, Math.min(max, v)); filtro[k] = v; actualizar(); };
+  num("#fH0", "h0", 0, 23); num("#fH1", "h1", 0, 23); num("#fD0", "d0", 1, 30); num("#fD1", "d1", 1, 30); num("#fE0", "e0"); num("#fE1", "e1");
+  $("#fTipoDia").onchange = e => { filtro.tipo = e.target.value; actualizar(); };
+  $("#fQuincena").onchange = e => { filtro.quincena = e.target.value; actualizar(); };
+  $("#fBono").onchange = e => { filtro.bono = e.target.value; actualizar(); };
+  $("#fTarifa").onchange = e => { filtro.tarifa = e.target.value; actualizar(); };
+  $("#fHorasRap").onclick = e => {
+    const h = e.target.dataset.h; if (!h) return; filtro.soloPico = null;
+    if (h === "todas") { filtro.h0 = 0; filtro.h1 = 23; } else if (h === "pico") { filtro.h0 = 0; filtro.h1 = 23; filtro.soloPico = true; }
+    else if (h === "valle") { filtro.h0 = 0; filtro.h1 = 23; filtro.soloPico = false; } else { const [a, b] = h.split("-").map(Number); filtro.h0 = a; filtro.h1 = b; }
+    construirFiltros(); actualizar();
+  };
+  document.querySelectorAll("[data-zsel]").forEach(b => b.onclick = () => {
+    const t = b.dataset.zsel; filtro.zonas = new Set(D.zonas.map((z, i) => i).filter(i => t === "todas" || (t === "sensibles" && NIVEL_ZONA[D.zonas[i]] !== "Normal")));
+    construirFiltros(); actualizar();
+  });
+  $("#limpiar").onclick = () => { filtro = FILTRO0(); grupoA = grupoB = null; $("#casoActivo").style.display = "none"; construirFiltros(); actualizar(); };
+  $("#guardarA").onclick = () => { grupoA = {nombre: describirFiltro(filtro), idx: seleccion()}; dibujarComparacion(); };
+  $("#guardarB").onclick = () => { grupoB = {nombre: describirFiltro(filtro), idx: seleccion()}; dibujarComparacion(); };
+}
+function describirFiltro(f) {
+  const p = [];
+  if (f.zonas.size < D.zonas.length) p.push(f.zonas.size <= 3 ? [...f.zonas].map(i => D.zonas[i].replace("MTY_", "")).join(", ") : `${f.zonas.size} zonas`);
+  if (f.soloPico === true) p.push("hora pico"); else if (f.soloPico === false) p.push("fuera de pico");
+  if (f.h0 > 0 || f.h1 < 23) p.push(`${f.h0}–${f.h1} h`);
+  if (f.d0 > 1 || f.d1 < 30) p.push(`${f.d0}–${f.d1} mar`);
+  if (f.tipo) p.push(f.tipo.toLowerCase()); if (f.quincena) p.push(f.quincena);
+  if (f.bins.size < 6) p.push([...f.bins].map(b => BIN_NOMBRE[BINS[b]]).join(" / "));
+  if (f.bono !== "") p.push(f.bono === "1" ? "con bono" : "sin bono");
+  if (f.tarifa) p.push(f.tarifa === "base" ? "tarifa base" : "con recargo");
+  if (f.e0 != null || f.e1 != null) p.push(`${f.e0 ?? "…"}–${f.e1 ?? "…"} MXN`);
+  if (f.estados.size < 5) p.push([...f.estados].map(s => ESTADOS[s].nombre.split(" (")[0]).join(" / "));
+  return p.length ? p.join(" · ") : "Todo el mes";
+}
+
+/* ------------------------------------------------------------ KPIs y comparación */
+function dibujarKpis(s) {
+  const k = [
+    ["Horas-zona", fmt(s.n), `${pct(s.n / N, 1)} del mes`],
+    ["Pedidos", fmt(s.o), `${fmt(s.pedidos, 1)} por hora-zona`],
+    ["Ratio agregado", fmt(s.ratioAgg, 2), `promedio ${fmt(s.ratioProm, 2)}`],
+    ["Saturadas (> 1.8)", pct(s.pctSat, 1), `${fmt(s.sat)} horas-zona`],
+    ["Sobre-oferta (< 0.5)", pct(s.pctSob, 1), `saludables ${pct(s.pctSano, 1)}`],
+    ["Pedidos en riesgo", fmt(s.riesgo), "sobre 1.2 × repartidores"],
+    ["Earnings medio", fmt(s.earnings, 1) + " MXN", `gasto ${fmt(s.gasto / 1e6, 2)} M MXN`],
+    ["Δ repartidores", (s.drt > 0 ? "+" : "") + pct(s.drt), "vs. seco a tarifa base"],
+  ];
+  $("#kpis").innerHTML = k.map(([l, v, sub]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`).join("");
+}
+function dibujarComparacion() {
+  const c = $("#compara");
+  if (!grupoA && !grupoB) { c.style.display = "none"; return; }
+  c.style.display = "block";
+  const a = grupoA ? resumen(grupoA.idx) : null, b = grupoB ? resumen(grupoB.idx) : null;
+  const filas = [["Horas-zona", "n", 0], ["Pedidos por hora-zona", "pedidos", 1], ["Repartidores por hora-zona", "rt", 1], ["Ratio agregado", "ratioAgg", 2],
+    ["Ratio promedio", "ratioProm", 2], ["% saturadas", "pctSat", "%"], ["% sobre-oferta", "pctSob", "%"], ["Pedidos en riesgo", "riesgo", 0], ["Earnings medio (MXN)", "earnings", 1]];
+  const v = (s, k, d) => s ? (d === "%" ? pct(s[k], 1) : fmt(s[k], d)) : "–";
+  const dif = (k, d) => { if (!a || !b) return "–"; const x = b[k] - a[k]; const cls = x > 0 ? "positivo" : "negativo";
+    return `<span class="${cls}">${d === "%" ? signo(x * 100, 1) + " pp" : signo(x, d)}</span>${a[k] && d !== "%" && k !== "n" ? ` <span style="color:var(--texto-2)">(${signo((b[k] / a[k] - 1) * 100, 0)} %)</span>` : ""}`; };
+  c.innerHTML = `<div class="cabecera"><div><h2>Comparación A vs. B</h2><p class="sub">Misma métrica, dos grupos. Así se aísla una variable: todo igual salvo lo que cambia.</p></div><button class="btn mini" id="cerrarComp">Cerrar</button></div>
+    <table class="datos"><tr><th>Métrica</th><th>A · ${grupoA ? grupoA.nombre : "(sin fijar)"}</th><th>B · ${grupoB ? grupoB.nombre : "(sin fijar)"}</th><th>B − A</th></tr>
+    ${filas.map(([n, k, d]) => `<tr><td>${n}</td><td>${v(a, k, d)}</td><td>${v(b, k, d)}</td><td>${dif(k, d)}</td></tr>`).join("")}</table>`;
+  $("#cerrarComp").onclick = () => { grupoA = grupoB = null; dibujarComparacion(); };
+}
+
+/* ------------------------------------------------------------ Mapa de calor zona × hora */
+let celdaSel = null;
+function dibujarHeat(idx) {
+  const met = $("#metrica").value, M = METRICAS[met];
+  $("#tHeat").textContent = "Mapa zona × hora · " + M.nombre;
+  const zs = [...filtro.zonas];
+  const cel = {}; for (const i of idx) { const k = F.z[i] * 24 + F.h[i]; (cel[k] = cel[k] || []).push(i); }
+  const val = {}; let min = Infinity, max = -Infinity;
+  for (const k in cel) { const v = resumen(cel[k])[met]; val[k] = v; if (isFinite(v)) { min = Math.min(min, v); max = Math.max(max, v); } }
+  const porZona = zs.map(z => { let s = 0, n = 0; for (let h = 0; h < 24; h++) { const v = val[z * 24 + h]; if (isFinite(v)) { s += v; n++; } } return [z, n ? s / n : -Infinity]; });
+  porZona.sort((a, b) => b[1] - a[1]);
+  const W = 980, izq = 150, arriba = 6, cw = (W - izq - 10) / 24, ch = 24, H = arriba + porZona.length * ch + 30;
+  const s = svg(W, H); const dom = (max - min) || 1;
+  porZona.forEach(([z], r) => {
+    add(s, "text", {x: izq - 8, y: arriba + r * ch + ch / 2 + 4, "text-anchor": "end", "font-size": 12, fill: "#5c5c5c"}, D.zonas[z].replace("MTY_", ""));
+    for (let h = 0; h < 24; h++) {
+      const k = z * 24 + h, v = val[k];
+      const x = izq + h * cw, y = arriba + r * ch;
+      const t = isFinite(v) ? (v - min) / dom : null;
+      const rect = add(s, "rect", {x: x + 0.5, y: y + 0.5, width: cw - 1, height: ch - 1, rx: 2, fill: t == null ? "#f7f7f7" : rampa(t), style: "cursor:pointer"});
+      if (celdaSel === k) rect.setAttribute("stroke", "#191919"), rect.setAttribute("stroke-width", 2);
+      if (t != null && cw > 30 && Math.abs(v) > 1e-9) add(s, "text", {x: x + cw / 2, y: y + ch / 2 + 4, "text-anchor": "middle", "font-size": 10, fill: textoSobre(t), "pointer-events": "none"}, met.startsWith("pct") || met === "drt" || met === "dped" ? Math.round(v * 100) : M.fmt(v));
+      rect.onmousemove = e => tip(e, `<b>${D.zonas[z]} · ${h}:00</b><br>${M.nombre}: ${M.fmt(v)}<br>${cel[k] ? cel[k].length : 0} horas-zona`);
+      rect.onmouseleave = sinTip;
+      rect.onclick = () => { celdaSel = k; dibujarHeat(seleccion()); dibujarDetalle(z, h, cel[k] || []); };
+    }
+  });
+  for (let h = 0; h < 24; h++) add(s, "text", {x: izq + h * cw + cw / 2, y: H - 12, "text-anchor": "middle", "font-size": 11, fill: PICO.has(h) ? "#191919" : "#8a8a8a", "font-weight": PICO.has(h) ? 700 : 400}, h);
+  $("#heat").innerHTML = ""; $("#heat").appendChild(s);
+  $("#heat").appendChild(el("div", {class: "leyenda"}, `<span>${M.fmt(min)}</span><span style="display:inline-block;width:160px;height:10px;border-radius:3px;background:linear-gradient(90deg,${rampa(0)},${rampa(.5)},${rampa(1)})"></span><span>${M.fmt(max)}</span><span>· horas en negrita: pico · celdas grises: sin datos en la selección</span>`));
+}
+function dibujarDetalle(z, h, idx) {
+  const box = $("#detalleCelda");
+  if (!idx.length) { box.innerHTML = ""; return; }
+  const seco = idx.filter(i => F.p[i] === 0), llu = idx.filter(i => R.lluvia[i]);
+  const base = seco.filter(i => F.e[i] <= TARIFA_BASE_MAX), rec = seco.filter(i => F.e[i] > TARIFA_BASE_MAX);
+  const fila = (n, g) => { if (!g.length) return `<tr><td>${n}</td><td colspan="6" style="text-align:center;color:#999">sin horas</td></tr>`; const s = resumen(g);
+    return `<tr><td>${n}</td><td>${s.n}</td><td>${fmt(s.pedidos, 1)}</td><td>${fmt(s.rt, 1)}</td><td>${fmt(s.ratioProm, 2)}</td><td>${pct(s.pctSat)}</td><td>${fmt(s.earnings, 1)}</td></tr>`; };
+  box.innerHTML = `<div style="margin-top:.8rem;border-top:1px solid var(--borde);padding-top:.7rem"><b>${D.zonas[z]} · ${h}:00</b> <span class="tag ${NIVEL_ZONA[D.zonas[z]]}">${NIVEL_ZONA[D.zonas[z]]}</span>
+    <table class="datos" style="margin-top:.4rem"><tr><th>Condición</th><th>Horas</th><th>Pedidos</th><th>Repartidores</th><th>Ratio</th><th>Saturadas</th><th>Earnings</th></tr>
+    ${fila("Seco a tarifa base", base)}${fila("Seco con recargo o bono", rec)}${fila("Llovizna (< 0.5)", idx.filter(i => R.bin[i] === 1))}${fila("Lluvia (≥ 0.5)", llu)}${fila("Lluvia sin bono", llu.filter(i => !F.bono[i]))}${fila("Lluvia con bono", llu.filter(i => F.bono[i]))}</table>
+    <p class="pie">Base comparable de esta celda: ${fmt(F.pb[idx[0]], 1)} pedidos (según tipo de día), ${fmt(F.rb[idx[0]], 1)} repartidores y ${fmt(F.tb[idx[0]], 1)} MXN de tarifa base.</p></div>`;
+}
+
+/* ------------------------------------------------------------ Mapa de zonas */
+function dibujarMapa(idx) {
+  const met = $("#metrica").value, M = METRICAS[met];
+  const g = agrupar(idx, i => F.z[i], D.zonas.length).map(s => s[met]);
+  const pts = D.catalogo.flatMap(c => c.poligono.flat());
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const kx = Math.cos(25.7 * Math.PI / 180), W = 520, pad = 8;
+  const esc = (W - 2 * pad) / ((x1 - x0) * kx), H = (y1 - y0) * esc + 2 * pad;
+  const P = ([x, y]) => [pad + (x - x0) * kx * esc, pad + (y1 - y) * esc];
+  const vals = g.filter(v => isFinite(v)), mn = Math.min(...vals), mx = Math.max(...vals), dom = (mx - mn) || 1;
+  const s = svg(W, H);
+  D.catalogo.forEach((c, z) => {
+    const v = g[z], activo = filtro.zonas.has(z), t = isFinite(v) ? (v - mn) / dom : null;
+    c.poligono.forEach(anillo => {
+      const d = "M" + anillo.map(P).map(p => p.map(n => n.toFixed(1)).join(",")).join("L") + "Z";
+      const path = add(s, "path", {d, fill: activo && t != null ? rampa(t) : "#f1f1f1", stroke: "#fff", "stroke-width": 1.2, style: "cursor:pointer"});
+      path.onmousemove = e => tip(e, `<b>${c.zone}</b> · ${NIVEL_ZONA[c.zone]}<br>${M.nombre}: ${activo ? M.fmt(v) : "fuera del filtro"}<br><span style="opacity:.8">${c.descripcion}<br>${c.terreno} · ${c.vial} · ${fmt(c.area, 1)} km²</span>`);
+      path.onmouseleave = sinTip;
+      path.onclick = () => { filtro.zonas = new Set([z]); construirFiltros(); actualizar(); };
+    });
+    const [cx, cy] = P([c.lon, c.lat]);
+    add(s, "text", {x: cx, y: cy, "text-anchor": "middle", "font-size": 10, fill: "#191919", "pointer-events": "none"}, c.zone.replace("MTY_", ""));
+  });
+  $("#mapa").innerHTML = ""; $("#mapa").appendChild(s);
+  $("#subMapa").textContent = `${M.nombre}. Clic en una zona para filtrarla.`;
+}
+
+/* ------------------------------------------------------------ Estados por hora (barras apiladas 100 %) */
+function dibujarEstados(idx) {
+  const cnt = Array.from({length: 24}, () => [0, 0, 0, 0, 0]);
+  for (const i of idx) cnt[F.h[i]][R.est[i]]++;
+  const W = 520, H = 250, izq = 34, abajo = 24, cw = (W - izq - 6) / 24, s = svg(W, H), alto = H - abajo - 6;
+  [0, .25, .5, .75, 1].forEach(t => { const y = 6 + alto * (1 - t); add(s, "line", {x1: izq, x2: W - 4, y1: y, y2: y, stroke: "#eee"}); add(s, "text", {x: izq - 5, y: y + 4, "text-anchor": "end", "font-size": 10, fill: "#777"}, t * 100 + "%"); });
+  cnt.forEach((c, h) => {
+    const tot = c.reduce((a, b) => a + b, 0); let acum = 0; if (!tot) return;
+    c.forEach((n, k) => { if (!n) return; const hgt = alto * n / tot, y = 6 + alto - acum - hgt; acum += hgt;
+      const r = add(s, "rect", {x: izq + h * cw + 1, y, width: cw - 2, height: hgt, fill: ESTADOS[k].hex});
+      r.onmousemove = e => tip(e, `<b>${h}:00</b> · ${ESTADOS[k].nombre}<br>${n} de ${tot} horas-zona (${pct(n / tot)})`); r.onmouseleave = sinTip; });
+    add(s, "text", {x: izq + h * cw + cw / 2, y: H - 8, "text-anchor": "middle", "font-size": 10, fill: PICO.has(h) ? "#191919" : "#888", "font-weight": PICO.has(h) ? 700 : 400}, h);
+  });
+  $("#estados").innerHTML = ""; $("#estados").appendChild(s);
+  $("#leyEstados").innerHTML = ESTADOS.map(e => `<span><i style="background:${e.hex}"></i>${e.nombre}</span>`).join("");
+}
+
+/* ------------------------------------------------------------ Curva horaria */
+function lineas(cont, series, xs, opts = {}) {
+  const W = opts.w || 520, H = opts.h || 250, izq = 40, der = opts.der || 10, arr = 10, abajo = 24;
+  const todos = series.flatMap(s => s.v.filter(v => isFinite(v)));
+  const ymax = opts.ymax ?? Math.max(...todos) * 1.1, ymin = opts.ymin ?? 0;
+  const X = i => izq + (W - izq - der) * (i / (xs.length - 1)), Y = v => arr + (H - arr - abajo) * (1 - (v - ymin) / (ymax - ymin));
+  const s = svg(W, H);
+  for (let k = 0; k <= 4; k++) { const v = ymin + (ymax - ymin) * k / 4, y = Y(v); add(s, "line", {x1: izq, x2: W - der, y1: y, y2: y, stroke: "#eee"}); add(s, "text", {x: izq - 5, y: y + 4, "text-anchor": "end", "font-size": 10, fill: "#777"}, fmt(v, opts.dec ?? 0)); }
+  (opts.bandas || []).forEach(([a, b]) => add(s, "rect", {x: X(a) - 6, y: arr, width: X(b) - X(a) + 12, height: H - arr - abajo, fill: "#f4f4f4"}));
+  (opts.refs || []).forEach(([v, t]) => { add(s, "line", {x1: izq, x2: W - der, y1: Y(v), y2: Y(v), stroke: "#777", "stroke-dasharray": "4 3"}); add(s, "text", {x: izq + 4, y: Y(v) - 4, "font-size": 10, fill: "#555"}, t); });
+  xs.forEach((x, i) => { if (xs.length <= 24 || i % 2 === 0) add(s, "text", {x: X(i), y: H - 8, "text-anchor": "middle", "font-size": 10, fill: "#777"}, x); });
+  series.forEach(se => {
+    const pts = se.v.map((v, i) => isFinite(v) ? `${X(i)},${Y(v)}` : null).filter(Boolean);
+    add(s, "polyline", {points: pts.join(" "), fill: "none", stroke: se.color, "stroke-width": 2.2});
+    se.v.forEach((v, i) => { if (!isFinite(v)) return; const c = add(s, "circle", {cx: X(i), cy: Y(v), r: 3, fill: se.color});
+      c.onmousemove = e => tip(e, `<b>${opts.etiquetaX ? opts.etiquetaX(xs[i]) : xs[i]}</b><br>${se.nombre}: ${fmt(v, opts.dec ?? 1)}`); c.onmouseleave = sinTip; });
+  });
+  cont.innerHTML = ""; cont.appendChild(s);
+  cont.appendChild(el("div", {class: "leyenda"}, series.map(se => `<span><i style="background:${se.color}"></i>${se.nombre}</span>`).join("")));
+  return {s, X, Y};
+}
+function dibujarCurva(idx) {
+  const g = agrupar(idx, i => F.h[i], 24);
+  const r = lineas($("#curva"), [
+    {nombre: "Pedidos", color: "#257de0", v: g.map(s => s.n ? s.pedidos : NaN)},
+    {nombre: "Repartidores conectados", color: "#f47230", v: g.map(s => s.n ? s.rt : NaN)},
+  ], [...Array(24).keys()], {bandas: [[12, 14], [19, 21]], dec: 1, etiquetaX: x => x + ":00"});
+  const extra = el("div", {class: "pie"}, "Ratio agregado por hora: " + g.map((s, h) => s.n ? `<span style="font-weight:${s.ratioAgg > 1.8 ? 700 : 400};color:${s.ratioAgg > 1.8 ? "#a8321e" : s.ratioAgg > 1.2 ? "#b4501d" : "inherit"}">${h}h ${fmt(s.ratioAgg, 2)}</span>` : "").filter(Boolean).join(" · "));
+  $("#curva").appendChild(extra);
+}
+
+/* ------------------------------------------------------------ Serie diaria */
+function dibujarDiario(idx) {
+  const met = $("#metricaDia").value, M = METRICAS[met];
+  const g = agrupar(idx, i => F.d[i], 30);
+  const lluvia = Array(30).fill(0); for (let i = 0; i < N; i++) lluvia[F.d[i]] = Math.max(lluvia[F.d[i]], F.p[i]);
+  const vals = g.map(s => s.n ? s[met] : NaN);
+  const r = lineas($("#diario"), [{nombre: M.nombre, color: "#257de0", v: vals}], [...Array(30).keys()].map(d => d + 1),
+    {dec: met.startsWith("pct") ? 2 : 1, etiquetaX: x => `${x} mar · ${D.dias[x - 1].day_name_es}`, ymin: 0});
+  const s = r.s, H = 250, alto = 50;
+  lluvia.forEach((p, d) => { if (!p) return; const h = alto * Math.min(p, 11) / 11; const rect = add(s, "rect", {x: r.X(d) - 5, y: H - 24 - h, width: 10, height: h, fill: "#cfcfcf", opacity: .8});
+    rect.onmousemove = e => tip(e, `${d + 1} mar · lluvia máx ${fmt(p, 1)} mm/h`); rect.onmouseleave = sinTip; s.insertBefore(rect, s.firstChild.nextSibling); });
+}
+
+/* ------------------------------------------------------------ Dispersión */
+const VARS = {
+  extra: {n: "Earnings sobre tarifa base (MXN)", f: i => R.extra[i]}, e: {n: "Earnings (MXN)", f: i => F.e[i]},
+  p: {n: "Lluvia (mm/h)", f: i => F.p[i]}, ratio: {n: "Ratio", f: i => R.ratio[i]},
+  drt: {n: "Δ repartidores vs. base (%)", f: i => R.drt[i] * 100}, dped: {n: "Δ pedidos vs. base (%)", f: i => R.dped[i] * 100},
+  dratio: {n: "Δ ratio vs. base", f: i => R.dratio[i]}, o: {n: "Pedidos", f: i => F.o[i]}, r: {n: "Repartidores", f: i => F.r[i]}, h: {n: "Hora", f: i => F.h[i]},
+};
+function dibujarDispersion(idx) {
+  const vx = VARS[$("#dx").value], vy = VARS[$("#dy").value], modo = $("#dc").value;
+  const cv = $("#disp"), W = cv.clientWidth || 900, H = 380, dpr = devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + "px";
+  const c = cv.getContext("2d"); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
+  const xs = idx.map(vx.f), ys = idx.map(vy.f);
+  if (!idx.length) { c.fillText("Sin datos en la selección", 20, 30); return; }
+  const q = (a, p) => { const s = [...a].sort((u, v) => u - v); return s[Math.floor(p * (s.length - 1))]; };
+  const xmin = Math.min(...xs), xmax = Math.max(...xs), ymin = q(ys, .002), ymax = q(ys, .998);
+  const izq = 56, der = 16, arr = 12, abajo = 40;
+  const X = v => izq + (W - izq - der) * (v - xmin) / ((xmax - xmin) || 1), Y = v => arr + (H - arr - abajo) * (1 - (v - ymin) / ((ymax - ymin) || 1));
+  c.font = "11px Segoe UI, sans-serif"; c.fillStyle = "#777"; c.strokeStyle = "#eee";
+  for (let k = 0; k <= 5; k++) { const v = ymin + (ymax - ymin) * k / 5; c.beginPath(); c.moveTo(izq, Y(v)); c.lineTo(W - der, Y(v)); c.stroke(); c.textAlign = "right"; c.fillText(fmt(v, Math.abs(ymax - ymin) < 10 ? 1 : 0), izq - 6, Y(v) + 4); }
+  for (let k = 0; k <= 6; k++) { const v = xmin + (xmax - xmin) * k / 6; c.textAlign = "center"; c.fillText(fmt(v, Math.abs(xmax - xmin) < 10 ? 1 : 0), X(v), H - abajo + 16); }
+  c.fillStyle = "#555"; c.fillText(vx.n, (W + izq) / 2, H - 6); c.save(); c.translate(14, (H - abajo) / 2); c.rotate(-Math.PI / 2); c.fillText(vy.n, 0, 0); c.restore();
+  const grupos = {pico: [["Hora pico", "#257de0", i => R.pico[i]], ["Fuera de pico", "#1f9d74", i => !R.pico[i]]],
+    lluvia: [["Seco", "#bdbdbd", i => F.p[i] === 0], ["Llovizna", "#e0a100", i => R.bin[i] === 1], ["Lluvia sin bono", "#f47230", i => R.lluvia[i] && !F.bono[i]], ["Lluvia con bono", "#257de0", i => R.lluvia[i] && F.bono[i]]],
+    estado: ESTADOS.map((e, k) => [e.nombre, e.hex, i => R.est[i] === k]),
+    tarifa: [["Tarifa base (≤ 62)", "#f47230", i => F.e[i] <= TARIFA_BASE_MAX], ["Recargo o bono (> 62)", "#257de0", i => F.e[i] > TARIFA_BASE_MAX]]}[modo];
+  c.globalAlpha = idx.length > 3000 ? .35 : .6;
+  idx.forEach((i, k) => { const gr = grupos.find(g => g[2](i)); if (!gr) return; const y = ys[k]; if (y < ymin || y > ymax) return;
+    c.fillStyle = gr[1]; c.beginPath(); c.arc(X(xs[k]), Y(y), 2.6, 0, 7); c.fill(); });
+  c.globalAlpha = 1;
+  const n = xs.length, mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (let k = 0; k < n; k++) { const dx = xs[k] - mx, dy = ys[k] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  const b = sxy / sxx, a = my - b * mx, r = sxy / Math.sqrt(sxx * syy);
+  if (isFinite(b)) { c.strokeStyle = "#191919"; c.lineWidth = 1.8; c.beginPath(); c.moveTo(X(xmin), Y(a + b * xmin)); c.lineTo(X(xmax), Y(a + b * xmax)); c.stroke(); }
+  $("#leyDisp").innerHTML = grupos.map(g => `<span><i style="background:${g[1]}"></i>${g[0]}</span>`).join("") +
+    `<span style="margin-left:auto;color:#191919"><b>n</b> = ${fmt(n)} · <b>r</b> = ${fmt(r, 2)} · <b>r²</b> = ${fmt(r * r, 2)} · pendiente = ${fmt(b, 3)} · intercepto = ${fmt(a, 2)}</span>`;
+}
+
+/* ------------------------------------------------------------ Tabla y exportación */
+function dibujarTabla(idx) {
+  const met = $("#metrica").value, M = METRICAS[met];
+  const cel = {}; for (const i of idx) { const k = F.z[i] * 24 + F.h[i]; (cel[k] = cel[k] || []).push(i); }
+  const filas = Object.entries(cel).map(([k, g]) => ({z: Math.floor(k / 24), h: k % 24, s: resumen(g)})).filter(f => isFinite(f.s[met]));
+  filas.sort((a, b) => b.s[met] - a.s[met]);
+  $("#tablaTop").innerHTML = `<table class="datos"><tr><th>Zona · hora</th><th>Horas</th><th>Pedidos</th><th>Repartidores</th><th>Ratio agregado</th><th>Saturadas</th><th>Sobre-oferta</th><th>En riesgo</th><th>Earnings</th><th>${M.nombre.split(" (")[0]}</th></tr>
+    ${filas.slice(0, 15).map(f => `<tr><td>${D.zonas[f.z].replace("MTY_", "")} · ${f.h}:00</td><td>${f.s.n}</td><td>${fmt(f.s.pedidos, 1)}</td><td>${fmt(f.s.rt, 1)}</td><td>${fmt(f.s.ratioAgg, 2)}</td><td>${pct(f.s.pctSat)}</td><td>${pct(f.s.pctSob)}</td><td>${fmt(f.s.riesgo)}</td><td>${fmt(f.s.earnings, 1)}</td><td><b>${M.fmt(f.s[met])}</b></td></tr>`).join("")}</table>
+    <p class="pie">${fmt(filas.length)} celdas zona-hora en la selección; se muestran las 15 primeras.</p>`;
+}
+function exportar() {
+  const idx = seleccion();
+  const cab = ["fecha", "dia", "tipo_dia", "hora", "zona", "pedidos", "repartidores", "ratio", "estado", "earnings", "tarifa_base", "extra_mxn", "lluvia_mm", "evento", "evento_con_bono", "pedidos_base", "repartidores_base", "d_pedidos", "d_repartidores", "pedidos_en_riesgo"];
+  const filas = idx.map(i => { const d = D.dias[F.d[i]]; return [D.fechas[F.d[i]], d.day_name_es, d.day_type, F.h[i], D.zonas[F.z[i]], F.o[i], F.r[i], R.ratio[i].toFixed(3), ESTADOS[R.est[i]].nombre,
+    F.e[i], F.tb[i], R.extra[i].toFixed(2), F.p[i], F.ev[i] || "", F.ev[i] ? (F.bono[i] ? "sí" : "no") : "", F.pb[i], F.rb[i], R.dped[i].toFixed(3), R.drt[i].toFixed(3), R.riesgo[i].toFixed(1)]; });
+  const csv = "﻿" + [cab, ...filas].map(f => f.map(v => /[",;]/.test(String(v)) ? `"${v}"` : v).join(",")).join("\n");
+  const a = el("a", {href: URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"})), download: "seleccion_rappi_mty.csv"}); a.click();
+}
+
+/* ------------------------------------------------------------ Orquestación */
+function actualizar() {
+  const idx = seleccion();
+  dibujarKpis(resumen(idx)); dibujarHeat(idx); dibujarMapa(idx); dibujarEstados(idx); dibujarCurva(idx); dibujarDiario(idx); dibujarDispersion(idx); dibujarTabla(idx);
+  $("#detalleCelda").innerHTML = ""; celdaSel = null;
+}
+
+/* ============================================================ CASOS DE USO */
+const CASOS = [
+  {id: "pico-base", preg: "P1 · P4", titulo: "Saturación en hora pico sin lluvia y sin recargo",
+   texto: "Dos de cada tres horas saturadas del mes ocurrieron en pico, sin lluvia, pagadas a tarifa base. Es el hallazgo más grande.",
+   mirar: "Ratio agregado ~1.72 y ~36 % de horas saturadas. Cambia a “Con recargo” en Pago: la saturación cae a 0 %.",
+   f: {soloPico: true, bins: [0], tarifa: "base"}, metrica: "pctSat",
+   A: {soloPico: true, bins: [0], tarifa: "base"}, B: {soloPico: true, bins: [0], tarifa: "recargo"}},
+  {id: "sobreoferta", preg: "Contexto · sobre-oferta", titulo: "Sobre-oferta: madrugada y cambios de turno",
+   texto: "La otra cara del problema: repartidores conectados sin pedidos. Costo sin retorno.",
+   mirar: "Elige la métrica “% sobre-oferta”. Las 00, 07 y 23 h concentran repartidores (4–7) con menos de 1 pedido: son cambios de turno del dataset, no incentivos.",
+   f: {estados: [0]}, metrica: "pctSob"},
+  {id: "ineficiente", preg: "P4", titulo: "Pago alto sin riesgo: 3, 7, 14 y 22 de marzo",
+   texto: "Bloques de 3–4 horas en las 14 zonas pagados a ~85 MXN, sin lluvia y fuera de pico. 36,111 MXN de prima sin efecto útil.",
+   mirar: "Ratio agregado ~0.4 y la mayoría de las horas en sobre-oferta. En “Día a día” aparecen solo esos 4 días.",
+   f: {soloPico: false, bins: [0, 1], e0: 75}, metrica: "pctSob", diaMet: "earnings"},
+  {id: "tormenta", preg: "P2 · P5", titulo: "Misma lluvia, distinto pago: tormentas con y sin bono",
+   texto: "Las 8 tormentas sin bono se pagaron a tarifa base (~56 MXN). Las 3 con bono pagaron 73–93 MXN.",
+   mirar: "Compara A (sin bono) con B (con bono) en hora pico: el ratio y el % saturadas caen con el bono; los pedidos casi no cambian.",
+   f: {bins: [2, 3, 4, 5], bono: "0", soloPico: true}, metrica: "pctSat",
+   A: {bins: [2, 3, 4, 5], bono: "0", soloPico: true}, B: {bins: [2, 3, 4, 5], bono: "1", soloPico: true}},
+  {id: "zonas", preg: "P3", titulo: "Santiago y Carretera Nacional frente a Centro bajo lluvia",
+   texto: "La misma lluvia golpea distinto: Santiago pierde ~40 % de su flota; Centro, ~10 %.",
+   mirar: "Métrica “Δ repartidores”: las zonas críticas quedan arriba en el mapa de calor. Compara A (críticas) y B (Centro).",
+   f: {bins: [2, 3, 4, 5], bono: "0"}, metrica: "drt",
+   A: {bins: [2, 3, 4, 5], bono: "0", zonasN: ["Santiago", "Carretera Nacional"]}, B: {bins: [2, 3, 4, 5], bono: "0", zonasN: ["Centro"]}},
+  {id: "tijera", preg: "P2", titulo: "Efecto tijera: más pedidos, menos repartidores",
+   texto: "En la dispersión, pon X = lluvia y Y = Δ repartidores; luego Y = Δ pedidos. Las dos pendientes van en sentido contrario.",
+   mirar: "Pendiente negativa para repartidores y positiva para pedidos. El r es moderado: la hora y la zona también pesan.",
+   f: {bono: "0"}, metrica: "ratioAgg", disp: ["p", "drt", "lluvia"]},
+  {id: "dosis", preg: "P5", titulo: "Cuánto suma cada MXN: curva dosis-respuesta",
+   texto: "Con lluvia, cada MXN sobre la tarifa base suma ~2.8 % de repartidores (r ≈ 0.92).",
+   mirar: "La pendiente de la línea (≈ 2.8) es la elasticidad que usa el motor para calcular Y. Prueba solo pico y solo valle: la pendiente casi no cambia.",
+   f: {bins: [2, 3, 4, 5]}, metrica: "earnings", disp: ["extra", "drt", "lluvia"]},
+  {id: "fijo", preg: "P4", titulo: "Monto fijo que no sigue a la hora: 15 de marzo",
+   texto: "Se mantuvo ~72 MXN de 10 a 14 h. Bastaba en la mañana y no alcanzó al entrar el almuerzo.",
+   mirar: "En la curva horaria el ratio agregado pasa de ~0.9 a ~1.6 a las 12 h con el mismo pago.",
+   f: {d0: 15, d1: 15, h0: 9, h1: 15}, metrica: "ratioAgg"},
+  {id: "calendario", preg: "Rigor · calendario", titulo: "¿Influye la quincena o el fin de semana?",
+   texto: "Control de calendario: si la quincena o el fin de semana cambiaran el balance, habría que controlarlo.",
+   mirar: "Compara A (Q1) y B (Q2) en seco: ratio y saturación casi iguales. El fin de semana sube pedidos ~8–11 % de forma pareja.",
+   f: {bins: [0]}, metrica: "ratioAgg", A: {bins: [0], quincena: "Q1 (1-15)"}, B: {bins: [0], quincena: "Q2 (16-31)"}},
+];
+function aFiltro(c) {
+  const f = FILTRO0();
+  if (c.soloPico != null) f.soloPico = c.soloPico;
+  if (c.bins) f.bins = new Set(c.bins);
+  ["tarifa", "bono", "e0", "e1", "d0", "d1", "h0", "h1", "quincena", "tipo"].forEach(k => { if (c[k] != null) f[k] = c[k]; });
+  if (c.estados) f.estados = new Set(c.estados);
+  if (c.zonasN) f.zonas = new Set(c.zonasN.map(z => D.zonas.indexOf(z)));
+  return f;
+}
+function aplicarCaso(id) {
+  const c = CASOS.find(x => x.id === id);
+  filtro = aFiltro(c.f);
+  grupoA = c.A ? {nombre: describirFiltro(aFiltro(c.A)), idx: seleccion(aFiltro(c.A))} : null;
+  grupoB = c.B ? {nombre: describirFiltro(aFiltro(c.B)), idx: seleccion(aFiltro(c.B))} : null;
+  $("#metrica").value = c.metrica; if (c.diaMet) $("#metricaDia").value = c.diaMet;
+  if (c.disp) { $("#dx").value = c.disp[0]; $("#dy").value = c.disp[1]; $("#dc").value = c.disp[2]; }
+  const ca = $("#casoActivo"); ca.style.display = "block";
+  ca.innerHTML = `<div class="cabecera"><div><div class="caso"><span class="preg" style="padding:0">${c.preg}</span></div><h3>${c.titulo}</h3></div><button class="btn mini" onclick="this.closest('.caso-activo').style.display='none'">Ocultar</button></div><p>${c.texto}</p><p><b>Qué mirar:</b> ${c.mirar}</p><p class="pie">Filtro aplicado: ${describirFiltro(filtro)}</p>`;
+  ca.querySelector(".caso").style.cssText = "border:0;padding:0;background:none";
+  construirFiltros(); irA("explorar"); actualizar(); dibujarComparacion(); scrollTo(0, 0);
+}
+function construirCasos() {
+  $("#listaCasos").innerHTML = CASOS.map(c => `<div class="caso"><span class="preg">${c.preg}</span><h3>${c.titulo}</h3><p>${c.texto}</p><p><b style="color:#191919">Qué mirar:</b> ${c.mirar}</p><div class="acciones"><button class="btn prim" data-caso="${c.id}">Abrir en el explorador</button></div></div>`).join("");
+  $("#listaCasos").onclick = e => { const id = e.target.dataset.caso; if (id) aplicarCaso(id); };
+}
+
+/* ============================================================ MOTOR X → Y */
+const MOD = D.modelo;
+function binTexto(mm) { return mm === 0 ? "0" : mm < 0.5 ? "0-0.5" : mm < 2 ? "0.5-2" : mm < 5 ? "2-5" : mm < 8 ? "5-8" : ">8"; }
+function baseDe(z, h, tipo) {
+  for (let i = 0; i < N; i++) if (F.z[i] === z && F.h[i] === h && D.dias[F.d[i]].day_type === tipo) return {pb: F.pb[i], rb: F.rb[i], tb: F.tb[i]};
+}
+function proyectar(z, h, tipo, mm, pago) {
+  const zona = D.zonas[z], b = baseDe(z, h, tipo), bin = binTexto(mm);
+  const dz = MOD.d_rt_zona[zona], dbin = MOD.d_rt_bin[bin] ?? 0, dped = mm >= 0.5 ? (MOD.d_ped_bin[bin] ?? 0) : (mm > 0 ? MOD.d_ped_bin["0-0.5"] : 0);
+  const drt = mm >= 0.5 ? (1 + dz) * (1 + dbin) / (1 + MOD.d_rt_media) - 1 : (mm > 0 ? MOD.d_rt_bin["0-0.5"] : 0);
+  const ped = b.pb * (1 + dped), X = b.tb;
+  const ratioCon = p => ped / (b.rb * Math.max(0.05, 1 + drt + MOD.k * (p - X)));
+  const ratio = ratioCon(X);
+  const yCrudo = X + (ped / (1.2 * b.rb) - 1 - drt) / MOD.k;
+  const Y = Math.min(MOD.earnings_max, Math.max(Math.round(X) + 5, Math.round(yCrudo)));
+  let nivel = ratio >= 2.4 ? "CRÍTICO" : ratio >= 1.8 ? "ALTO" : ratio >= 1.5 ? "MEDIO" : "SIN";
+  const regla = NIVEL_ZONA[zona] === "Crítica" && mm >= 2 && ratio >= 1.5 && nivel === "MEDIO";
+  if (regla) nivel = "ALTO";
+  const alerta = ratio >= 1.5 && ped >= 3 && mm >= 0.5;
+  return {zona, b, bin, dz, dbin, dped, drt, ped, X, ratio, yCrudo, Y, ratioY: ratioCon(Y), ratioCon, nivel: alerta ? nivel : "SIN", regla, alerta};
+}
+function construirMotor() {
+  $("#mZona").innerHTML = D.zonas.map((z, i) => `<option value="${i}" ${z === "Santiago" ? "selected" : ""}>${z}</option>`).join("");
+  $("#mHora").innerHTML = [...Array(24).keys()].map(h => `<option ${h === 13 ? "selected" : ""}>${h}</option>`).join("");
+  ["#mZona", "#mHora", "#mDia", "#mMm", "#mPago"].forEach(s => $(s).oninput = dibujarMotor);
+}
+function dibujarMotor() {
+  const z = +$("#mZona").value, h = +$("#mHora").value, tipo = $("#mDia").value, mm = +$("#mMm").value, pago = +$("#mPago").value;
+  $("#mMmV").textContent = fmt(mm, 1); $("#mPagoV").textContent = pago;
+  const r = proyectar(z, h, tipo, mm, pago);
+  const rp = r.ratioCon(pago);
+  $("#mKpis").innerHTML = [
+    ["Ratio esperado sin acción", fmt(r.ratio, 2), `base en seco ${fmt(r.b.pb / r.b.rb, 2)}`],
+    ["Nivel", `<span class="nivel ${r.nivel}">${r.nivel === "SIN" ? "Sin alerta" : r.nivel}</span>`, r.regla ? "subido por regla de zona crítica" : NIVEL_ZONA[r.zona] + " sensibilidad"],
+    ["Recomendación", r.alerta ? `${Math.round(r.X)} → ${r.Y} MXN` : "–", r.alerta ? (r.yCrudo > MOD.earnings_max ? `tope 97: ratio queda en ${fmt(r.ratioY, 2)}` : `ratio con Y ≈ ${fmt(r.ratioY, 2)}`) : "no hace falta actuar"],
+    ["Con el pago evaluado", fmt(rp, 2), `${pago} MXN por pedido`],
+  ].map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+  $("#mPasos").innerHTML = [
+    `<b>Base comparable</b> (seco, tarifa base) de ${r.zona} a las ${h}:00, ${tipo.toLowerCase()}: <code>${fmt(r.b.pb, 2)}</code> pedidos, <code>${fmt(r.b.rb, 2)}</code> repartidores, tarifa base <code>X = ${fmt(r.b.tb, 1)}</code> MXN.`,
+    `<b>Lluvia ${fmt(mm, 1)} mm/h → tramo ${BIN_NOMBRE[r.bin] || r.bin}.</b> Pedidos ${signo(r.dped * 100, 1)} % (efecto del tramo en los 8 eventos sin bono).`,
+    `<b>Repartidores:</b> efecto de la zona ${pct(r.dz, 1)} × efecto del tramo ${pct(r.dbin, 1)} ÷ promedio ${pct(MOD.d_rt_media, 1)} → <code>Δrt = ${pct(r.drt, 1)}</code>.`,
+    `<b>Ratio esperado</b> = ${fmt(r.b.pb, 2)} × (1 ${signo(r.dped, 3)}) ÷ (${fmt(r.b.rb, 2)} × (1 ${signo(r.drt, 3)})) = <code>${fmt(r.ratio, 2)}</code>.`,
+    `<b>Y para volver a 1.2:</b> X + (pedidos ÷ (1.2 × repartidores base) − 1 − Δrt) ÷ k, con <code>k = ${fmt(MOD.k * 100, 2)} %</code> por MXN → <code>${fmt(r.yCrudo, 1)}</code> MXN.`,
+    `<b>Límites:</b> mínimo X + 5, máximo ${MOD.earnings_max} MXN (lo más alto pagado en el mes) → <b>Y = ${r.Y} MXN</b>.${r.yCrudo > MOD.earnings_max ? " Como se topó, el mensaje debe decir que el ratio baja a " + fmt(r.ratioY, 2) + ", no que vuelve a 1.2." : ""}`,
+  ].map(t => `<div>${t}</div>`).join("");
+  const pagos = []; for (let p = 50; p <= 100; p += 2) pagos.push(p);
+  const g = lineas($("#mCurva"), [{nombre: "Ratio esperado", color: "#257de0", v: pagos.map(p => r.ratioCon(p))}], pagos, {refs: [[1.2, "techo saludable 1.2"], [1.8, "saturación 1.8"]], dec: 1, ymin: 0, etiquetaX: x => x + " MXN"});
+  const xi = (pago - 50) / 2; add(g.s, "line", {x1: g.X(xi), x2: g.X(xi), y1: 10, y2: 226, stroke: "#f47230", "stroke-width": 2});
+  const filas = D.zonas.map((zz, i) => proyectar(i, h, tipo, mm, pago)).sort((a, b) => b.ratio - a.ratio);
+  $("#mTabla").innerHTML = `<table class="datos"><tr><th>Zona</th><th>Sensibilidad</th><th>Pedidos esperados</th><th>Δ repartidores</th><th>Ratio esperado</th><th>Nivel</th><th>X → Y</th><th>Ratio con Y</th></tr>
+    ${filas.map(f => `<tr><td>${f.zona}</td><td><span class="tag ${NIVEL_ZONA[f.zona]}">${NIVEL_ZONA[f.zona]}</span></td><td>${fmt(f.ped, 1)}</td><td>${pct(f.drt)}</td><td>${fmt(f.ratio, 2)}</td><td><span class="nivel ${f.nivel}">${f.nivel === "SIN" ? "–" : f.nivel}</span></td><td>${f.alerta ? Math.round(f.X) + " → " + f.Y : "–"}</td><td>${f.alerta ? fmt(f.ratioY, 2) : "–"}</td></tr>`).join("")}</table>
+    <p class="pie">Modelo calibrado en las 8 tormentas sin bono; validación dejando un evento fuera: error medio 0.40 en ratio, detecta 97 % de las saturaciones con umbral 1.5. No mide el error del pronóstico de lluvia.</p>`;
+}
+
+/* ============================================================ TEXTOS: P1–P5, glosario y proceso */
+__TEXTOS__
+
+/* ------------------------------------------------------------ Navegación */
+function irA(v) {
+  document.querySelectorAll(".vista").forEach(s => s.classList.toggle("activa", s.id === "v-" + v));
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("activo", b.dataset.v === v));
+  if (v === "motor") dibujarMotor();
+  if (v === "explorar") dibujarDispersion(seleccion());
+}
+$("#nav").onclick = e => { if (e.target.dataset.v) irA(e.target.dataset.v); };
+$("#modoPres").onclick = () => { document.body.classList.toggle("presentacion"); actualizar(); };
+document.addEventListener("click", e => { const b = e.target.closest("[data-caso]"); if (b && !e.target.closest("#listaCasos")) aplicarCaso(b.dataset.caso); });
+
+$("#metrica").innerHTML = Object.entries(METRICAS).map(([k, m]) => `<option value="${k}">${m.nombre}</option>`).join("");
+$("#metricaDia").innerHTML = ["pctSat", "ratioAgg", "pctSob", "earnings", "riesgo", "pedidos", "rt"].map(k => `<option value="${k}">${METRICAS[k].nombre}</option>`).join("");
+$("#dx").innerHTML = $("#dy").innerHTML = Object.entries(VARS).map(([k, v]) => `<option value="${k}">${v.n}</option>`).join("");
+$("#dx").value = "extra"; $("#dy").value = "drt";
+["#metrica", "#metricaDia", "#dx", "#dy", "#dc"].forEach(s => $(s).onchange = actualizar);
+$("#exportar").onclick = exportar;
+addEventListener("resize", () => dibujarDispersion(seleccion()));
+construirFiltros(); enlazarFiltros(); construirCasos(); construirMotor(); construirTextos(); actualizar();
+if (location.hash.length > 1) { const h = location.hash.slice(1); CASOS.some(c => c.id === h) ? aplicarCaso(h) : irA(h); }
+</script>
+</body>
+</html>

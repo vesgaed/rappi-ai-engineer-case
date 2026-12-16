@@ -1,0 +1,15 @@
+# Demo en vivo: docker compose up  →  http://localhost:8080
+# Requiere Docker Compose 2.24 o posterior (env_file opcional). Para compartirla: en el equipo anfitrión, ngrok http 8080 (ver demo/README.md).
+services:
+  demo:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"   # solo este equipo; para compartir, ngrok en el anfitrión
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DEMO_TELEGRAM: ${DEMO_TELEGRAM:-0}   # DEMO_TELEGRAM=1 docker compose up  → tarjetas con botones en el grupo
+

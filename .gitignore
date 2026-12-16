@@ -20,3 +20,7 @@ logs/
 **/memoria_agente.json
 **/memoria_vivo.json
 **/memoria_simulacion.json
+
+# Demo en vivo: todo lo que escribe la simulación
+demo/datos_simulados/*
+!demo/datos_simulados/.gitkeep

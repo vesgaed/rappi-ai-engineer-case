@@ -1,0 +1,14 @@
+.env
+.venv
+venv
+logs
+**/__pycache__
+**/.pytest_cache
+**/.ipynb_checkpoints
+demo/datos_simulados/*
+!demo/datos_simulados/.gitkeep
+docs
+*.ipynb
+**/.impeccable
+**/estado_alertas.json
+**/memoria_*.json

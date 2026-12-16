@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo · Alertas tempranas por lluvia (simulación)</title>
+<link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+<header class="barra">
+  <div class="marca">
+    <span class="sello">SIMULACIÓN</span>
+    <h1>Alertas tempranas por lluvia · Monterrey</h1>
+  </div>
+  <nav class="pestanas" role="tablist">
+    <button role="tab" data-tab="sim" aria-selected="true">Simulación</button>
+    <button role="tab" data-tab="modulos" aria-selected="false">Módulos</button>
+    <button role="tab" data-tab="ciudadb" aria-selected="false">Ciudad B</button>
+    <button role="tab" data-tab="como" aria-selected="false">Cómo funciona</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============================================================ SIMULACIÓN -->
+<section id="tab-sim" class="tab activa">
+  <ol class="como-probar">
+    <li><b>1.</b> Escribe tu nombre <input id="nombre" maxlength="40" placeholder="Tu nombre" autocomplete="off"> <button id="btn-unirse">Entrar</button></li>
+    <li><b>2.</b> Espera una decisión, o inyecta lluvia en una zona</li>
+    <li><b>3.</b> Aprueba o no, y mira el resultado de la hora siguiente</li>
+  </ol>
+
+  <div class="reloj">
+    <span class="hora" id="hora">--:--</span>
+    <span id="estado-reloj" class="chip">…</span>
+    <span id="escenario-titulo" class="escenario"></span>
+    <span class="derecha"><span id="estado-telegram" class="chip suave"></span> <span id="estado-llm" class="chip suave"></span></span>
+  </div>
+
+  <div id="presentador" class="presentador oculto">
+    <div class="fila">
+      <button data-acc="iniciar" title="Correr el reloj">▶ Correr</button>
+      <button data-acc="pausar" title="Pausar">⏸ Pausar</button>
+      <button id="btn-vel" title="Velocidad">×1</button>
+      <button data-acc="saltar" title="Pasar a la hora siguiente; lo pendiente queda como no actuó">⏭ Saltar</button>
+      <button data-acc="terminar" title="Terminar y ver la revelación">⏹ Terminar</button>
+      <span class="sep"></span>
+      <label>Escenario <select id="sel-escenario"></select></label>
+      <label>Semilla <input id="semilla" type="number" min="1" max="999999" value="7"></label>
+      <button id="btn-reiniciar">🔁 Reiniciar</button>
+    </div>
+    <div class="fila">
+      <label>Pronóstico a 3 h <select id="sel-3h"><option value="azar">lo decide el mundo</option><option value="llega">llega</option><option value="se_cae">se cae</option></select></label>
+      <label><input type="checkbox" id="chk-inyeccion"> Participantes pueden inyectar lluvia</label>
+      <label><input type="checkbox" id="chk-llm"> Redactar con LLM (mensajes de Telegram)</label>
+      <span class="sep"></span>
+      <label>Asignar <select id="sel-persona"></select></label>
+      <select id="sel-zonas" multiple size="3" aria-label="Zonas a asignar"></select>
+      <label><input type="checkbox" id="chk-ciudad"> toda la ciudad</label>
+      <button id="btn-asignar">Asignar</button>
+    </div>
+    <div class="fila">
+      <label>Choque (solo la próxima hora) <select id="choque-zona"></select></label>
+      <label>repartidores <input id="choque-rt" type="number" min="-50" max="30" step="5" value="-30"> %</label>
+      <label>pedidos <input id="choque-ped" type="number" min="-30" max="50" step="5" value="0"> %</label>
+      <button id="btn-choque">Aplicar choque</button>
+      <span class="sep"></span>
+      <button id="btn-real" class="real">Enviar alerta REAL con el clima de ahora</button>
+      <span id="estado-real" class="chip suave"></span>
+    </div>
+    <pre id="salida-real" class="consola oculto"></pre>
+  </div>
+
+  <div class="grilla">
+    <div class="panel">
+      <h2>Mapa de las 14 zonas <small>color = pedidos por repartidor en la última hora</small></h2>
+      <svg id="mapa" viewBox="0 0 600 520" role="img" aria-label="Mapa de zonas de Monterrey"></svg>
+      <div class="leyenda">
+        <span><i class="c-sin"></i>sin dato</span><span><i class="c-sobre"></i>&lt; 0.9 sobra flota</span>
+        <span><i class="c-sano"></i>0.9–1.2 sano</span><span><i class="c-tenso"></i>1.2–1.8 tenso</span><span><i class="c-sat"></i>&gt; 1.8 saturado</span>
+      </div>
+      <form id="form-lluvia" class="lluvia">
+        <b>🌧️ Inyectar lluvia</b>
+        <select id="lluvia-zona" aria-label="Zona"></select>
+        <select id="lluvia-mm" aria-label="Intensidad"><option value="1">1 mm/h (ligera)</option><option value="3">3 mm/h</option><option value="6" selected>6 mm/h (fuerte)</option><option value="10">10 mm/h (tormenta)</option></select>
+        <select id="lluvia-h" aria-label="Cuándo"><option value="1">en +1 h</option><option value="2">en +2 h</option><option value="3">en +3 h</option></select>
+        <button type="submit">Inyectar</button>
+        <span id="lluvia-msg" class="msg"></span>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>Decisiones <small id="n-pendientes"></small></h2>
+      <div id="decisiones"></div>
+      <h2>Resultado de la última hora</h2>
+      <table class="tabla"><thead><tr><th>Zona</th><th>Hora</th><th>Lluvia</th><th>Con la decisión</th><th>Sin actuar</th><th>Costo</th></tr></thead><tbody id="resultados"></tbody></table>
+    </div>
+  </div>
+
+  <div id="revelacion" class="panel revelar oculto"></div>
+
+  <div class="grilla tres">
+    <div class="panel">
+      <h2>Marcador</h2>
+      <dl id="marcador" class="marcador"></dl>
+      <p class="nota">El mundo responde al pago con la misma fórmula del motor (k dentro de su IC 90 %) y el pronóstico a 1–2 h es exacto,
+      así que el marcador muestra la lógica de la decisión y su costo; no prueba que el pago funcione. Eso lo mide el backtest del Módulo 2.</p>
+    </div>
+    <div class="panel">
+      <h2>Qué aprendió el sistema</h2>
+      <table class="tabla"><thead><tr><th>Parámetro</th><th>Al inicio</th><th>Ahora</th><th>IC 90 %</th><th>Tormentas</th></tr></thead><tbody id="aprendio"></tbody></table>
+      <p class="nota">Δ flota por zona aprende solo de horas con lluvia sin pago; la respuesta al pago, solo de horas con pago.
+      En la simulación el modelo coincide con el mundo por construcción; en la operación real, además del parámetro, puede estar mal la forma del modelo.</p>
+    </div>
+    <div class="panel">
+      <h2>Mensajes (los mismos que van a Telegram)</h2>
+      <div id="feed" class="feed"></div>
+    </div>
+  </div>
+  <p id="participantes" class="nota"></p>
+</section>
+
+<!-- ============================================================ MÓDULOS -->
+<section id="tab-modulos" class="tab">
+  <div class="panel">
+    <h2>Módulo 1 · Diagnóstico <small>herramienta interactiva con los datos del caso</small></h2>
+    <p class="nota" id="m1-nota">Mismas funciones del notebook: cada cifra coincide con el informe.</p>
+    <iframe id="herramienta" title="Herramienta de análisis del Módulo 1" loading="lazy"></iframe>
+  </div>
+  <div class="grilla">
+    <div class="panel">
+      <h2>Módulo 2 · Salida 2c <small id="m2-hora"></small></h2>
+      <pre id="m2-salida" class="consola"></pre>
+      <dl id="m2-umbrales" class="marcador"></dl>
+    </div>
+    <div class="panel">
+      <h2>Módulo 3 · Mensaje y guardrail</h2>
+      <pre id="m3-mensaje" class="consola clara"></pre>
+      <p class="nota">Prueba el guardrail: escribe las dos frases que redacta el LLM. Si inventa cifras, mete verbos de gasto en la frase de contexto o es vago, se rechaza y sale la plantilla.</p>
+      <label class="bloque">Qué esperar <textarea id="g-que" rows="2"></textarea></label>
+      <label class="bloque">Por qué actuar <textarea id="g-por" rows="2"></textarea></label>
+      <button id="btn-guardrail">Validar</button>
+      <pre id="g-res" class="consola clara"></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ CIUDAD B -->
+<section id="tab-ciudadb" class="tab">
+  <div class="panel">
+    <h2>Escalamiento a otras ciudades · demostración con datos simulados</h2>
+    <p>Una ciudad nueva no tiene las mismas zonas que Monterrey, así que lo que se transfiere es su distribución: cuánto se va la flota
+    con lluvia en una zona típica y cuánto varía entre zonas. "Ciudad B" corre N tormentas en 200 ciudades simuladas, sin Telegram ni LLM,
+    y compara el error al estimar cuánto se va la flota con lluvia, arrancando <b>con el a priori de Monterrey</b> o <b>sin información</b>.
+    En el caso "parecida" el a priori está bien centrado por construcción; el caso "distinta" muestra qué pasa cuando no.</p>
+    <div class="fila">
+      <label>Caso <select id="b-caso"><option value="parecida">Ciudad B parecida a Monterrey</option><option value="distinta">Ciudad B distinta (la flota reacciona a la mitad)</option></select></label>
+      <label>Tormentas <input id="b-n" type="number" min="1" max="60" value="12"></label>
+      <button id="btn-b">Correr</button>
+    </div>
+    <svg id="b-grafico" viewBox="0 0 640 300" role="img" aria-label="Error de estimación por tormenta"></svg>
+    <p id="b-texto"></p>
+  </div>
+  <div class="panel">
+    <h2>Qué cambia por ciudad y qué se comparte</h2>
+    <ul>
+      <li><b>Cambia:</b> polígonos de zonas, tarifas base por zona y hora, sensibilidad a la lluvia por zona, umbrales por nivel.</li>
+      <li><b>Se comparte:</b> el código, el motor, los prompts y el guardrail, la deduplicación y el formato del mensaje.</li>
+      <li><b>Ciudad nueva sin historia:</b> arranca con la distribución de las ciudades conocidas (media y variación entre zonas) y se ajusta con sus propias tormentas.</li>
+      <li><b>Costo:</b> 100 ciudades × 40 alertas al día (supuesto de volumen) × $0.003 por alerta (medido con Sonnet en el Módulo 3) ≈ <b>$12 al día</b> en IA.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================================================ CÓMO FUNCIONA -->
+<section id="tab-como" class="tab">
+  <div class="panel">
+    <h2>Arquitectura de la demo</h2>
+    <svg viewBox="0 0 900 300" class="diagrama" role="img" aria-label="Diagrama de arquitectura">
+      <g class="caja"><rect x="10" y="20" width="200" height="70" rx="10"/><text x="110" y="50">Escenario + lluvia</text><text x="110" y="70" class="sub">inyectada · mundo oculto</text></g>
+      <g class="caja"><rect x="250" y="20" width="200" height="70" rx="10"/><text x="350" y="50">Motor (Módulo 2)</text><text x="350" y="70" class="sub">evaluar_pronostico + memoria</text></g>
+      <g class="caja"><rect x="490" y="20" width="200" height="70" rx="10"/><text x="590" y="50">Mensaje (Módulo 3)</text><text x="590" y="70" class="sub">LLM + guardrail o plantilla</text></g>
+      <g class="caja acento"><rect x="730" y="20" width="160" height="70" rx="10"/><text x="810" y="50">Panel + Telegram</text><text x="810" y="70" class="sub">botones Aprobar / No</text></g>
+      <g class="caja"><rect x="490" y="190" width="200" height="70" rx="10"/><text x="590" y="220">Mundo resuelve la hora</text><text x="590" y="240" class="sub">con y sin decisión, mismo ruido</text></g>
+      <g class="caja"><rect x="250" y="190" width="200" height="70" rx="10"/><text x="350" y="220">Aprendizaje bayesiano</text><text x="350" y="240" class="sub">una tormenta = un dato</text></g>
+      <path d="M210 55 H250 M450 55 H490 M690 55 H730 M810 90 V225 H690 M490 225 H450 M350 190 V90" class="flecha"/>
+    </svg>
+    <ol>
+      <li><b>Pronóstico.</b> Lluvia a +1, +2 y +3 h por zona: escenario + lo inyectado. El mundo decide si lo anunciado a 3 h llega o se cae.</li>
+      <li><b>Motor.</b> El mismo <code>reglas.evaluar_pronostico</code> del Módulo 2, con lo que el sistema cree hoy, y la misma deduplicación (memoria propia de la simulación).</li>
+      <li><b>Mensaje.</b> El mismo <code>renderizar_mensaje</code> del Módulo 3. Máximo 3 tarjetas por ronda; el resto en un consolidado.</li>
+      <li><b>Decisión.</b> El reloj espera. La primera pulsación gana, en el panel o en Telegram.</li>
+      <li><b>Resultado.</b> El mundo resuelve la hora con la decisión y sin ella, con el mismo ruido. El pago rige desde <code>aplicar_desde</code>, por máximo 3 horas.</li>
+      <li><b>Aprendizaje.</b> Al cerrar cada tormenta, una actualización normal-normal por zona (Δ flota) y global (respuesta al pago).</li>
+    </ol>
+    <h3>El mundo</h3>
+    <p class="formula">Δrt = (1 + Δzona)(1 + Δtramo) / (1 + Δmedia) − 1 &nbsp;·&nbsp; repartidores = base × (1 + Δrt + k × extra) × e<sup>ruido</sup></p>
+    <p>El mundo sortea Δzona y k dentro del IC 90 % medido en el Módulo 1, y nunca usa lo que cree el sistema. El ruido tiene dos niveles
+    (por tormenta y por hora), estimados de los residuos del Módulo 1. La confiabilidad del pronóstico a 3 h (60–90 %) es un supuesto de la simulación.</p>
+    <p class="nota">Nada de la simulación escribe en los datos de los módulos: todo va a <code>demo/datos_simulados/</code>.</p>
+  </div>
+</section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

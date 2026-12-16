@@ -39,11 +39,14 @@ rappi-case/
 │   ├── src/                          # clima.py, reglas.py, deduplicacion.py
 │   └── tests/                        # tests unitarios y backtesting del motor
 ├── docs/
-│   └── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y preguntas de arquitectura del caso
+│   ├── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y preguntas de arquitectura del caso
+│   └── demo/                         # Adicional: arquitectura de la demo en vivo (MD + PDF con capturas)
 ├── modulo3_agente_telegram/          # Agente AI + integración Telegram
 │   ├── agente.py                     # Orquestador CLI end-to-end
 │   ├── src/                          # config, modelos_agente, prompts, llm, telegram_client, memoria_y_resumen
 │   └── tests/                        # tests unitarios y flujo end-to-end offline
+├── demo/                             # Adicional: simulador en vivo (panel web + bot de Telegram); importa los 3 módulos sin cambiarlos
+├── docker-compose.yml                # Levanta la demo: docker compose up
 ├── README.md                         # Instrucciones de reproducción
 ├── requirements.txt                  # dependencias
 └── .env.example                      # variables de entorno (placeholders)
@@ -63,7 +66,7 @@ pip install -r requirements.txt
 # 2. ETL: genera modulo1_diagnostico/data/processed/ desde data/raw/
 python modulo1_diagnostico/src/etl.py
 
-# 3. Tests
+# 3. Tests (78: 54 de los módulos + 24 de la demo adicional)
 python -m pytest -q
 
 # 4. Análisis: abrir los notebooks en orden (o ejecutarlos completos desde la terminal)
@@ -97,6 +100,20 @@ python modulo3_agente_telegram/agente.py --resumen-diario 2024-03-08      # bonu
 3. Sin key, o si la API falla, el agente envía la alerta redactada con plantilla (`--sin-llm` fuerza ese modo).
 
 Variables de entorno (módulos 2 y 3): copiar `.env.example` a `.env` y completar.
+
+### Demo en vivo (adicional, no es parte de los entregables)
+
+Un simulador donde cualquiera decide sobre las zonas durante una tarde de lluvia simulada, desde un panel web o con botones
+en Telegram, y ve qué pasó con su decisión frente a no actuar. Usa el motor y el agente tal como se entregan.
+
+```bash
+python demo/servidor.py                 # http://127.0.0.1:8080
+python demo/servidor.py --telegram      # además, tarjetas con botones en el grupo de TELEGRAM_CHAT_ID
+docker compose up --build               # lo mismo sin instalar Python
+```
+
+Cómo probarla, controles y problemas comunes: [`demo/README.md`](demo/README.md). Arquitectura, mundo simulado y aprendizaje:
+[`docs/demo/arquitectura_demo.pdf`](docs/demo/arquitectura_demo.pdf).
 
 ## Datos
 
