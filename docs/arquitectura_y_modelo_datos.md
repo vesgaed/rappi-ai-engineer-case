@@ -1,224 +1,232 @@
-# Arquitectura del Sistema, Programación Funcional y Modelo Entidad-Relación
+# Arquitectura y modelo de datos
 
-> Documento técnico transversal de los 3 módulos de **Sistema de Alertas Operacionales con AI (Rappi Monterrey)**.
+Documento transversal de los tres módulos del sistema de alertas de Monterrey.
 
----
+## 1. Principio: núcleo puro, bordes con I/O
 
-## 1. Arquitectura End-to-End ("Functional Core, Imperative Shell")
+**Núcleo (funciones puras, sin efectos).** Comprende:
+- las transformaciones del ETL;
+- las métricas;
+- la proyección del ratio y el cálculo de X a Y;
+- la clasificación de riesgo;
+- la deduplicación (`evaluar_deduplicacion` recibe un estado y devuelve otro);
+- el prompt, el guardrail y el armado del mensaje.
 
-Todo el sistema sigue el patrón **Núcleo Funcional, Borde Imperativo** (*Functional Core, Imperative Shell*):
-- **Núcleo Funcional (puro, sin efectos secundarios):** transformaciones de DataFrames en el ETL, cálculo de métricas y proyecciones operacionales, reglas de umbral/riesgo, evaluación de deduplicación/memoria, construcción de *prompts*, *guardrails* de validación numérica y renderizado determinista. Todas las entidades de dominio usan `@dataclass(frozen=True)` (inmutabilidad).
-- **Borde Imperativo (I/O explícito e inyectable):** lectura/escritura de CSV y estado JSON, peticiones HTTP a Open-Meteo, llamadas HTTP a proveedores LLM, envío a Telegram Bot API y bitácoras `logs/*.jsonl`. Los adaptadores HTTP aceptan funciones `http_get` / `http_post` inyectables para pruebas deterministas sin red.
+Las entidades son `@dataclass(frozen=True)`.
+
+**Bordes (I/O explícito).** Comprenden:
+- la lectura y escritura de CSV y JSON;
+- Open-Meteo, el LLM y Telegram;
+- los logs JSONL.
+
+Cada cliente HTTP acepta una función `http_get` o `http_post` inyectable. Así las 52 pruebas corren sin red ni credenciales.
 
 ```mermaid
 flowchart LR
-    subgraph M1["Módulo 1 · Diagnóstico (25%)"]
-        RAW["data/raw/*.csv\n(Fuente inmutable)"] --> ETL["etl.py\n(extraer → normalizar → auditar → transformar)"]
-        ETL --> PROC["data/processed/*.csv"]
-        PROC --> NB["02_diagnostico_p1_p5.ipynb"]
-        NB --> INS["data/insights/*.csv\n(4 tablas puente)"]
+    subgraph M1["Módulo 1 · Diagnóstico"]
+        RAW["data/raw/*.csv"] --> ETL["etl.py"] --> PROC["data/processed/"] --> NB["02_diagnostico_p1_p5.ipynb"] --> INS["data/insights/ (4 tablas)"]
     end
-    subgraph M2["Módulo 2 · Motor de Alertas (35%)"]
-        API["Open-Meteo API\n(14 centroides · America/Monterrey)"] --> CLIMA["clima.py\n(zonas.asignar_zona WKT)"]
-        INS --> REGLAS["reglas.py\n(Núcleo puro de proyección y earnings)"]
-        CLIMA --> REGLAS
-        REGLAS --> DEDUP["deduplicacion.py\n(evaluar_deduplicacion pura + estado)"]
+    subgraph M2["Módulo 2 · Motor"]
+        API["Open-Meteo: 14 centroides + malla 0.04°"] --> CLIMA["clima.py: coordenada devuelta → zona (polígonos)"]
+        INS --> REGLAS["reglas.py: ratio proyectado, riesgo, X→Y"]
+        CLIMA --> REGLAS --> DEDUP["deduplicacion.py: memoria por zona"]
     end
-    subgraph M3["Módulo 3 · Agente AI + Telegram (40%)"]
-        DEDUP --> MEM["memoria_y_resumen.py\n(Anti-fatiga + memoria)"]
-        MEM --> PROMPT["prompts.py\n(Prompt + Guardrail numérico)"]
-        PROMPT --> LLM["llm.py\n(Multi-LLM + Fallback determinista)"]
-        LLM --> TG["telegram_client.py\n(Telegram Bot API)"]
+    subgraph M3["Módulo 3 · Agente"]
+        DEDUP --> AG["agente.py"]
+        AG --> LLM["llm.py: dos frases en JSON + guardrail"]
+        LLM --> MSG["prompts.py: el código arma el mensaje"]
+        MSG --> TG["telegram_client.py"]
     end
 ```
 
-### Flujo de Ejecución y Degradación Elegante
+## 2. Flujo de una corrida del agente
 
 ```mermaid
 sequenceDiagram
-    participant API as Open-Meteo API
+    participant API as Open-Meteo
     participant M2 as Motor (Módulo 2)
-    participant MEM as Memoria & Anti-Fatiga
-    participant LLM as LLM + Guardrail
-    participant TG as Telegram Bot API
-
-    M2->>API: GET batch 14 centroides (reintentos x3)
-    API-->>M2: Series horarias precipitation (mm/hr)
-    M2->>M2: Mapeo WKT + Proyección ratio + Earnings X→Y
-    M2->>MEM: Alertas candidatas (inmutables)
-    MEM->>MEM: Filtro memoria 3h + Top-3 + Consolidado
-    loop Por cada notificación a enviar
-        MEM->>LLM: Alerta estructurada
-        alt LLM disponible y pasa guardrail numérico
-            LLM-->>MEM: Mensaje 10s validado + costo USD
-        else Sin API key, fallo HTTP o alucinación numérica
-            LLM-->>MEM: Fallback determinista validado ($0 USD)
+    participant MEM as Memoria
+    participant LLM as LLM + guardrail
+    participant TG as Telegram
+    M2->>API: una petición, 52 puntos (3 reintentos)
+    API-->>M2: lluvia horaria por celda
+    M2->>M2: celda → zona, −1 h, proyección, riesgo, X→Y
+    M2->>MEM: alertas candidatas
+    MEM->>MEM: suprime el mismo evento; deja pasar escalamientos
+    loop 3 individuales (el resto va al consolidado)
+        MEM->>LLM: datos de la alerta
+        alt frases válidas (con un reintento)
+            LLM-->>MEM: que_esperar + por_que_actuar
+        else número inventado, vaga, LLM caído
+            LLM-->>MEM: frases de plantilla
         end
-        MEM->>TG: POST sendMessage (reintentos + fallback texto plano)
-        TG-->>MEM: ok / message_id (solo si ok=True se guarda en memoria)
+        MEM->>TG: sendMessage (texto plano, 2 intentos)
     end
+    TG-->>MEM: solo lo confirmado entra a la memoria
 ```
 
----
+## 3. Decisiones de diseño y por qué
 
-## 2. Modelo Entidad-Relación (ERD)
+| Decisión | Alternativa descartada | Por qué |
+|---|---|---|
+| Reglas calibradas con el Módulo 1 + backtest | Modelo de ML (por ejemplo, gradient boosting) | Hay 8 eventos sin bono: un modelo complejo sobreajusta. Las reglas se explican en una línea, y el backtest muestra error 0.39 y detección 99 %. |
+| El LLM redacta solo dos frases; el código escribe cifras, zona y horas | El LLM escribe el mensaje completo | Un número inventado en una alerta operativa cuesta dinero. Con este diseño la acción no depende del LLM. |
+| Salida JSON con esquema (`output_config.format`) | Texto libre y parseo | Evita errores de formato y permite validar cada frase. |
+| Plantilla como respaldo | Fallar si el LLM falla | El mensaje siempre sale. El LLM agrega contexto, pero no es un punto único de falla. |
+| `urllib` de la biblioteca estándar | SDK y orquestadores (LangChain) | Son una sola llamada por alerta: sin dependencias, cada línea se puede explicar. |
+| Memoria con ventana deslizante | Ventana fija de 3 h | Una tormenta de 5 h no reenvía la misma alerta a las 3 h. |
+| Pago desde la hora de la lluvia | Subir el pago apenas llega el pronóstico | P5: el pago actúa solo en la misma hora, así que pagar antes no sirve. |
+| Memoria de simulación separada | Una sola memoria | La demo no debe contaminar la operación real. |
+
+## 4. Modelo de datos
 
 ```mermaid
 erDiagram
-    ZONA_CATALOGO ||--|| ZONA_POLIGONO : "tiene geometría 1:1"
-    ZONA_CATALOGO ||--o{ OPERACION_HORARIA : "registra 1:N"
-    EVENTO_LLUVIA ||--o{ OPERACION_HORARIA : "agrupa 1:N"
-    ZONA_CATALOGO ||--o{ BASE_OPERATIVA_ZONA_HORA : "define base 1:N"
-    ZONA_CATALOGO ||--o{ EFECTO_LLUVIA_ZONA_BIN : "mide elasticidad lluvia 1:N"
-    ZONA_CATALOGO ||--|| SENSIBILIDAD_ZONA : "clasifica 1:1"
-    ZONA_CATALOGO ||--|| RESPUESTA_EARNINGS_ZONA : "calibra incentivo 1:1"
-    ZONA_CATALOGO ||--o{ PRONOSTICO_HORARIO : "recibe forecast 1:N"
-    ZONA_CATALOGO ||--o{ ALERTA_OPERACIONAL : "dispara 1:N"
-    ZONA_CATALOGO ||--o| ESTADO_MEMORIA_ZONA : "mantiene cooldown 1:0..1"
-    ALERTA_OPERACIONAL ||--o{ NOTIFICACION_TELEGRAM : "genera 1:N"
+    ZONA ||--|| POLIGONO : "geometría"
+    ZONA ||--o{ OPERACION_HORARIA : "registra"
+    EVENTO_LLUVIA ||--o{ OPERACION_HORARIA : "agrupa"
+    ZONA ||--o{ BASE_OPERATIVA : "base por hora y tipo de día"
+    ZONA ||--|| SENSIBILIDAD : "nivel"
+    ZONA ||--|| RESPUESTA_EARNINGS : "k y pago necesario"
+    EFECTO_LLUVIA_BIN ||--o{ ALERTA : "intensidad"
+    ZONA ||--o{ PRONOSTICO : "celdas mapeadas"
+    ZONA ||--o{ ALERTA : "dispara"
+    ZONA ||--o| MEMORIA_ZONA : "último evento"
+    ALERTA ||--o{ NOTIFICACION : "genera"
 
-    ZONA_CATALOGO {
+    ZONA {
         int zone_id PK
         string zone UK
-        float latitude_center
-        float longitude_center
+        float lat_centro
+        float lon_centro
         float area_km2
-        string size_bucket
-        string urban_profile
-        string terrain_profile
-        int elevation_rel_m
-        string road_access_type
-        string neighbor_zones
         string description
+        string neighbor_zones
     }
-    ZONA_POLIGONO {
-        int zone_id PK,FK
-        string zone
+    POLIGONO {
+        int zone_id PK
         text geometry_wkt
+    }
+    OPERACION_HORARIA {
+        date date PK
+        int hour PK
+        int zone_id PK
+        int orders
+        int connected_rt
+        float earnings
+        float precipitation_mm
+        float ratio
     }
     EVENTO_LLUVIA {
         int evento_id PK
         date fecha
         int hora_inicio
         int horas
-        float lluvia_max_mm
         bool incentivado
     }
-    OPERACION_HORARIA {
-        date date PK
-        int hour PK
-        int zone_id PK,FK
-        int evento_id FK
-        int connected_rt
-        int orders
-        float earnings
-        float precipitation_mm
-        float ratio
-        string operational_regime
-    }
-    BASE_OPERATIVA_ZONA_HORA {
-        string zone PK,FK
+    BASE_OPERATIVA {
+        string zone PK
         int hour PK
         string day_type PK
         float pedidos_base
         float repartidores_base
-        float earnings_ref
+        float tarifa_base
         float ratio_base
     }
-    EFECTO_LLUVIA_ZONA_BIN {
-        string zone PK,FK
+    EFECTO_LLUVIA_BIN {
         string rain_bin PK
         float d_pedidos
         float d_repartidores
-        float ratio_lluvia
-        float pct_saturadas
+        int horas_zona
     }
-    SENSIBILIDAD_ZONA {
-        string zone PK,FK
+    SENSIBILIDAD {
+        string zone PK
+        float d_repartidores
         float d_ratio
         float ic90_bajo
         float ic90_alto
         string nivel_sensibilidad
     }
-    RESPUESTA_EARNINGS_ZONA {
-        string zone PK,FK
+    RESPUESTA_EARNINGS {
+        string zone PK
         float pendiente_rt_por_mxn
-        float intercepto_rt
-        float earnings_ref_pico
-        float prima_necesaria
+        float pendiente_ic90_bajo
+        float pendiente_ic90_alto
         float earnings_recomendado
     }
-    PRONOSTICO_HORARIO {
-        string fuente PK
+    PRONOSTICO {
         datetime timestamp PK
-        string zone PK,FK
+        string zone PK
         float precipitation_mm
-        float lat_api
-        float lon_api
+        int puntos_api
         string metodo_mapeo
-        float distancia_grilla_km
     }
-    ALERTA_OPERACIONAL {
-        string alerta_id PK
-        string zone FK
-        datetime timestamp_referencia
-        datetime hora_objetivo
-        string tipo_alerta
+    ALERTA {
+        string zona
         string riesgo
+        string tipo_alerta
         float ratio_proyectado
+        float ratio_con_accion
         int earnings_actual_mxn
         int earnings_recomendado_mxn
+        string aplicar_desde
         bool es_escalamiento
     }
-    ESTADO_MEMORIA_ZONA {
-        string zone PK,FK
+    MEMORIA_ZONA {
+        string zona PK
         datetime emitida_en
+        datetime ultima_deteccion
         string riesgo
         string tipo_alerta
         int earnings_recomendado_mxn
-        bool notificada_telegram
     }
-    NOTIFICACION_TELEGRAM {
-        string notificacion_id PK
-        string alerta_id FK
-        string proveedor_llm
-        string modelo_llm
+    NOTIFICACION {
+        string tipo
+        string proveedor
+        string modelo
         string modo_redaccion
         float costo_usd
         int latencia_ms
         bool telegram_ok
-        text mensaje_texto
+        text mensaje
     }
 ```
 
----
+## 5. Errores y degradación
 
-## 3. Manejo de Errores y Degradación Elegante
-
-| Módulo | Excepción | Causa | Comportamiento / Recuperación |
+| Módulo | Error | Causa | Qué pasa |
 |---|---|---|---|
-| **Módulo 1** | `ErrorDatosETL` (`ValueError`) | CSV faltante, columnas inválidas, duplicados, nulos, `connected_rt == 0` o centroide mal asignado | Aborta el pipeline antes de escribir salidas corruptas y registra evento en `logs/etl_auditoria.jsonl`. |
-| **Módulo 2** | `ErrorConfiguracionMotor` | Falta alguna tabla puente en `data/insights/` o catálogo | Detiene el arranque con instrucción exacta para correr `python modulo1_diagnostico/src/etl.py`. |
-| **Módulo 2** | `ErrorClimaAPI` | Timeout, HTTP 5xx/429 o error de red en Open-Meteo | Reintenta 3 veces con backoff (`0.5s, 1.0s`); si persiste, falla limpiamente sugiriendo `--demo` o `--fecha-historica`. |
-| **Módulo 3** | `ErrorProveedorLLM` | Cuota agotada, timeout o respuesta que viola el guardrail numérico | Registra warning y **degrada automáticamente** a `renderizar_mensaje_determinista` (garantiza continuidad operativa). |
-| **Módulo 3** | `ErrorTelegramAPI` | Error de red, HTTP 429/5xx o error de formato `parse_mode` | Reintenta; si falla formato Markdown/HTML reintenta en texto plano; si falla el envío **no marca la alerta como enviada en memoria**. |
+| 1 | `ErrorDatosETL` | Faltan columnas, hay duplicados, nulos o `connected_rt = 0`, o un centroide cae fuera de su zona | El ETL se detiene antes de escribir salidas y lo registra en `logs/etl_auditoria.jsonl`. |
+| 2 | `ErrorConfiguracionMotor` | Falta una tabla de `data/insights/` | El motor no arranca y pide correr el Módulo 1. |
+| 2 | `ErrorClimaAPI` | Timeout, 429 o 5xx de Open-Meteo | 3 reintentos con espera creciente; luego un error claro (se puede usar `--demo` o `--fecha-historica`). |
+| 3 | `ErrorProveedorLLM` | Sin key, timeout, rechazo del modelo o frase que no pasa el guardrail | Un reintento con los motivos; si falla, plantilla. El mensaje sale igual. |
+| 3 | `ErrorTelegramAPI` | Red, 429 o 5xx | 2 intentos. Si falla, la alerta **no** entra a la memoria y la próxima corrida la reintenta. |
 
----
+## 6. Logs (`repository/logs/`, fuera de Git)
 
-## 4. Estándar de Logging y Auditoría (`repository/logs/`)
+| Archivo | Qué registra |
+|---|---|
+| `etl_auditoria.jsonl` | Filas procesadas, controles de calidad y archivos generados. |
+| `motor_alertas.jsonl` | Fuente del clima, alertas emitidas y suprimidas, y motivo de cada supresión. |
+| `agente_telegram.jsonl` | Proveedor, modelo, tokens, latencia, costo, motivos del guardrail y resultado de Telegram. |
 
-Cada módulo emite logs estructurados mediante `logging` (`rappi.modulo1.*`, `rappi.modulo2.*`, `rappi.modulo3.*`) y escribe trazas JSONL auditables:
-- `logs/etl_auditoria.jsonl`: fecha de corrida, filas procesadas, resultados de auditoría crítica y archivos generados.
-- `logs/motor_alertas.jsonl`: timestamp de ejecución, fuente climática, alertas emitidas y alertas suprimidas por deduplicación.
-- `logs/agente_telegram.jsonl`: proveedor/modelo LLM, costo estimado en USD, resultado de validación del guardrail, latencia y `message_id` de Telegram.
+## 7. Preguntas de arquitectura del caso
 
----
+**¿Cómo maneja los falsos positivos (lluvia pronosticada que no llega)?**
+- A 3 h se emite solo una pre-alerta: "NO subir aún". No gasta nada.
+- La acción llega a 1–2 h, cuando el pronóstico es más confiable.
+- Aun así, el pago rige solo desde la hora de la lluvia: si la lluvia no llega en la corrida siguiente, se cancela antes de gastar.
+- Ejemplo real de falsa alarma: el 7 de marzo se pagaron 85 MXN entre las 15 y las 17 h y llegó una llovizna de 0.7 mm/h.
 
-## 5. Respuestas de Arquitectura para Q&A (Módulo 3)
+**¿Cómo evita la alert fatigue?**
+1. **Solo alerta con riesgo real.** El umbral de lluvia depende de la zona y la franja, se exigen al menos 3 pedidos y un ratio proyectado ≥ 1.5. En el backtest, el 100 % de las alertas tuvo un ratio real > 1.2.
+2. **Una alerta por evento.** La memoria suprime el mismo evento mientras dure y solo deja pasar escalamientos.
+3. **Pocos mensajes.** Como máximo 3 mensajes individuales y 1 consolidado por ciclo.
 
-1. **¿Cómo maneja el sistema los falsos positivos (lluvia pronosticada que no llega)?**
-   - Gracias al hallazgo de P5 en `modulo1_diagnostico/02_diagnostico_p1_p5.ipynb` (**respuesta instantánea sin inercia hora a hora**), el motor **no activa incentivos a 3 horas**: un pronóstico en `t+3 h` emite únicamente `PRE_ALERTA_MONITOREO` sin gasto. Solo si la lluvia se confirma dentro de la ventana `1–2 h` (`ACCION_INMEDIATA`) se recomienda subir `earnings` en los próximos 30 min, y como la evaluación corre cada hora, si el pronóstico desaparece se apaga de inmediato.
-2. **¿Cómo evitamos *alert fatigue*?**
-   - Tres capas combinadas: (i) **compuerta de relevancia** (umbral de lluvia diferenciado por sensibilidad/franja + filtro `pedidos_proy >= 3.0` + `ratio_proy >= 1.35`), (ii) **memoria con cooldown de 3 horas** que solo re-emite si hay escalamiento material, y (iii) **consolidación anti-fatiga** en el Módulo 3 (cuando `> 3` zonas disparan simultáneamente, envía las Top 3 críticas como alertas individuales y agrupa las restantes en 1 único resumen consolidado).
-3. **¿Cómo escalaría este sistema a otras ciudades y 9 países de Rappi?**
-   - Arquitectura desacoplada por `city_id` / `country`: (a) recalibración semanal automatizada del Módulo 1 generando las 4 tablas `insights` particionadas por ciudad, (b) ingesta climática asíncrona en *batch* por grilla geográfica en lugar de llamadas secuenciales, (c) cola de eventos (`Kafka` / `PubSub` / `SQS`) entre el Motor de Decisión y el Agente Notificador, y (d) memoria distribuida en Redis (`TTL = 3h` por `city:zone`) con canales de Telegram/Slack enrutados por `city_ops_channel`.
+El 8 de marzo, con 14 zonas en tormenta, esto dejó 3 alertas por zona: pre-alerta, acción y ajuste del monto.
+
+**¿Cómo escalaría a otras ciudades?**
+- El motor ya es una función de tablas por zona: base, sensibilidad, k y polígonos. Agregar una ciudad es generar sus tablas con el mismo notebook.
+- **Ciudad nueva sin historia:** arranca con los parámetros de una ciudad parecida y se recalibra con sus propios eventos. Es una actualización bayesiana: el peso de los datos propios crece con cada tormenta. La herramienta de demostración lo muestra con datos simulados de una "Ciudad B".
+- **En producción:** una corrida por ciudad cada 15–30 min. Open-Meteo acepta cientos de puntos por petición. La memoria pasa a una base clave-valor por `ciudad:zona` y cada ciudad tiene su canal de Telegram.
+- **Costo:** con ~$0.003 por alerta, 100 ciudades con 40 alertas diarias costarían ~$12 USD al día.
