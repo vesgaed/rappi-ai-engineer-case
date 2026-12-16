@@ -114,7 +114,8 @@ def verificar_conexion_bot(bot_token: str, http_get=None) -> dict:
 
     chats = {}
     for upd in updates.get("result") or []:
-        msg = upd.get("message") or upd.get("channel_post") or {}
+        msg = (upd.get("message") or upd.get("channel_post") or upd.get("my_chat_member")  # my_chat_member: bot agregado a un grupo
+               or upd.get("chat_member") or {})
         chat = msg.get("chat") or {}
         if "id" in chat:
             chats[chat["id"]] = chat.get("title") or chat.get("username") or chat.get("first_name", "")
