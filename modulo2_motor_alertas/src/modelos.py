@@ -46,6 +46,7 @@ class AlertaOperacional:
     prima_mxn: float = 0.0
     accion_recomendada: str = ""
     ventana_accion: str = "en los próximos 30 min"
+    aplicar_desde: str = ""
     zonas_secundarias: tuple[str, ...] = ()
     es_escalamiento: bool = False
     evidencia_historica: EvidenciaHistorica = EvidenciaHistorica(0.0, 0.0, 0.0, 0.0)
@@ -84,6 +85,7 @@ class AlertaOperacional:
             prima_mxn=float(data.get("prima_mxn", 0.0)),
             accion_recomendada=str(data.get("accion_recomendada", "")),
             ventana_accion=str(data.get("ventana_accion", "en los próximos 30 min")),
+            aplicar_desde=str(data.get("aplicar_desde", "")),
             zonas_secundarias=secundarias,
             es_escalamiento=bool(data.get("es_escalamiento", False)),
             evidencia_historica=EvidenciaHistorica.from_dict(evidencia_raw),
@@ -97,6 +99,7 @@ class EstadoMemoriaZona:
     tipo_alerta: str
     earnings_recomendado_mxn: int
     precipitacion_esperada_mm: float
+    ultima_deteccion: str = ""  # última corrida en que el evento seguía activo (renueva la ventana)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -109,6 +112,7 @@ class EstadoMemoriaZona:
             tipo_alerta=str(data["tipo_alerta"]),
             earnings_recomendado_mxn=int(data["earnings_recomendado_mxn"]),
             precipitacion_esperada_mm=float(data.get("precipitacion_esperada_mm", 0.0)),
+            ultima_deteccion=str(data.get("ultima_deteccion") or data["emitida_en"]),
         )
 
 

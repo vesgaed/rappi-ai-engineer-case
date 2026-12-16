@@ -1,68 +1,69 @@
-"""Agente AI con notificaciones a Telegram (Módulo 3 — Orquestador End-to-End).
+"""Agente de alertas a Telegram (Módulo 3).
 
-Uso desde la raíz del repositorio (`repository/`):
-    python modulo3_agente_telegram/agente.py --demo --dry-run
-    python modulo3_agente_telegram/agente.py --demo
-    python modulo3_agente_telegram/agente.py --fecha-historica "2024-03-08 11:00" --dry-run
-    python modulo3_agente_telegram/agente.py --resumen-diario "2024-03-08" --dry-run
+Flujo: pronóstico (Open-Meteo) -> motor (Módulo 2) -> memoria -> LLM + guardrail -> Telegram.
+
+Uso desde `repository/`:
+    python modulo3_agente_telegram/agente.py --verificar-llm
     python modulo3_agente_telegram/agente.py --verificar-telegram
+    python modulo3_agente_telegram/agente.py --demo --dry-run          # vista previa, no envía
+    python modulo3_agente_telegram/agente.py --demo --enviar           # tormenta simulada, envío real
+    python modulo3_agente_telegram/agente.py --enviar --confirmar-sin-riesgo   # clima real ahora
+    python modulo3_agente_telegram/agente.py --cada-min 15 --enviar    # monitoreo continuo
+    python modulo3_agente_telegram/agente.py --resumen-diario 2024-03-08 --dry-run
 """
 
 from __future__ import annotations
 
 import argparse
-import urllib.error
 import json
 import logging
 import sys
+import time
+import urllib.error
 from pathlib import Path
 
 import pandas as pd
 
 MODULO3_DIR = Path(__file__).resolve().parent
 REPO_DIR = MODULO3_DIR.parent
-MODULO3_SRC = MODULO3_DIR / "src"
-MODULO2_DIR = REPO_DIR / "modulo2_motor_alertas"
-
-for ruta in (str(MODULO3_SRC), str(MODULO2_DIR)):
-    if ruta not in sys.path:
-        sys.path.insert(0, ruta)
+for ruta in (MODULO3_DIR / "src", REPO_DIR / "modulo2_motor_alertas", REPO_DIR / "modulo2_motor_alertas" / "src"):
+    if str(ruta) not in sys.path:
+        sys.path.insert(0, str(ruta))
 
 import motor  # noqa: E402
 from clima import ESCENARIOS_SIMULACION  # noqa: E402
 from config import ConfigAgente, cargar_configuracion  # noqa: E402
-from llm import redactar_alerta_con_respaldo, redactar_consolidado_con_respaldo, verificar_conexion_llm  # noqa: E402
+from deduplicacion import evaluar_deduplicacion  # noqa: E402
+from llm import redactar_frases, verificar_conexion_llm  # noqa: E402
 from memoria_y_resumen import (  # noqa: E402
-    RUTA_MEMORIA_DEFAULT,
-    actualizar_memoria_envios,
     agrupar_alertas_antifatiga,
     cargar_memoria,
-    filtrar_memoria_envios,
-    generar_resumen_diario_historico,
-    generar_resumen_diario_logs,
+    generar_resumen_desde_logs,
+    generar_resumen_real_vs_proyectado,
     guardar_memoria,
+    ruta_memoria,
 )
 from modelos_agente import NotificacionEmitida, RespuestaLLM  # noqa: E402
+from prompts import renderizar_consolidado, renderizar_mensaje, renderizar_sin_riesgo  # noqa: E402
 from telegram_client import ErrorTelegramAPI, enviar_mensaje_telegram, verificar_conexion_bot  # noqa: E402
 
 RUTA_LOG_AGENTE = REPO_DIR / "logs" / "agente_telegram.jsonl"
 logger = logging.getLogger("rappi.modulo3.agente")
 
+SIN_LLM = RespuestaLLM(texto="", proveedor="plantilla", modelo="plantilla", tokens_entrada=0, tokens_salida=0,
+                       costo_estimado_usd=0.0, latencia_ms=0, modo_redaccion="plantilla")
 
-def _registrar_log_agente(
-    ruta_log: Path,
-    resultado_motor: dict,
-    notificaciones: list[NotificacionEmitida],
-    suprimidas_memoria: list[dict],
-) -> None:
+
+def _registrar_log(ruta_log: Path, res_motor: dict, notificaciones: list[NotificacionEmitida], suprimidas: list[str]) -> None:
+    """Auditoría: qué alertó el sistema, cuándo, por qué y cuánto costó."""
     ruta_log.parent.mkdir(parents=True, exist_ok=True)
-    costo_total = round(sum(n.llm.costo_estimado_usd for n in notificaciones), 6)
     entrada = {
-        "timestamp_referencia": resultado_motor["timestamp_referencia"],
-        "fuente_clima": resultado_motor["fuente_clima"],
-        "alertas_motor": len(resultado_motor["alertas_emitidas"]),
-        "suprimidas_memoria": [a["zona"] for a in suprimidas_memoria],
-        "costo_total_usd": costo_total,
+        "ejecutado_en": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "timestamp_referencia": res_motor["timestamp_referencia"],
+        "fuente_clima": res_motor["fuente_clima"],
+        "alertas_motor": len(res_motor["alertas_emitidas"]),
+        "suprimidas_memoria": suprimidas,
+        "costo_total_usd": round(sum(n.llm.costo_estimado_usd for n in notificaciones), 6),
         "notificaciones": [n.to_dict() for n in notificaciones],
     }
     with ruta_log.open("a", encoding="utf-8") as fh:
@@ -79,131 +80,103 @@ def ejecutar_agente(
     usar_llm: bool = True,
     usar_memoria: bool = True,
     limpiar_memoria: bool = False,
+    confirmar_sin_riesgo: bool = False,
+    minutos_proxima_revision: int = 30,
     config: ConfigAgente | None = None,
-    ruta_memoria: Path | None = None,
-    ruta_estado_motor: Path | None = None,
+    ruta_mem: Path | None = None,
     ruta_log: Path | None = None,
     http_get_clima=None,
     http_post_llm=None,
     http_post_telegram=None,
 ) -> dict:
-    """Pipeline completo: Motor (M2) -> Memoria/Anti-Fatiga -> LLM+Guardrail -> Telegram."""
     cfg = config or cargar_configuracion()
     modo_dry = (not cfg.tiene_telegram) if dry_run is None else dry_run
-    ruta_mem = ruta_memoria or RUTA_MEMORIA_DEFAULT
-    ruta_log_agente = ruta_log or RUTA_LOG_AGENTE
-
-    if limpiar_memoria and ruta_mem.exists():
-        ruta_mem.unlink()
+    ruta_log = ruta_log or RUTA_LOG_AGENTE
 
     res_motor = motor.ejecutar_motor(
-        modo=modo,
-        fecha_historica=fecha_historica,
-        escenario=escenario,
-        hora_ref=hora_ref,
-        lluvia_personalizada=lluvia_personalizada,
-        usar_dedup=False,  # El agente gestiona memoria de envíos confirmados en Telegram
-        ruta_estado=ruta_estado_motor,
-        ruta_log=ruta_log_agente.parent / "motor_alertas.jsonl",
-        http_get=http_get_clima,
+        modo=modo, fecha_historica=fecha_historica, escenario=escenario, hora_ref=hora_ref,
+        lluvia_personalizada=lluvia_personalizada, usar_dedup=False,
+        ruta_log=ruta_log.parent / "motor_alertas.jsonl", http_get=http_get_clima,
     )
+    ref = res_motor["timestamp_referencia"]
+    simulacion = res_motor["fuente_clima"] != "open-meteo"
 
-    ref_ts = pd.Timestamp(res_motor["timestamp_referencia"])
-    alertas_motor = res_motor["alertas_emitidas"]
+    # Memoria: la misma regla del Módulo 2, con archivo distinto para vivo y simulación.
+    ruta_mem = ruta_mem or ruta_memoria(simulacion)
+    if limpiar_memoria and ruta_mem.exists():
+        ruta_mem.unlink()
+    memoria = cargar_memoria(ruta_mem) if usar_memoria else {}
+    dedup = evaluar_deduplicacion(res_motor["alertas_emitidas"], memoria, pd.Timestamp(ref), cfg.ventana_memoria_horas)
+    por_enviar = [a.to_dict() for a in dedup.emitidas]
+    suprimidas = [a.zona for a, _ in dedup.suprimidas]
 
-    if usar_memoria:
-        memoria_actual = cargar_memoria(ruta_mem)
-        alertas_enviar, suprimidas_memoria = filtrar_memoria_envios(
-            alertas_motor, memoria_actual, ref_ts, ventana_horas=cfg.ventana_memoria_horas
-        )
-    else:
-        memoria_actual = {}
-        alertas_enviar, suprimidas_memoria = [dict(a) for a in alertas_motor], []
-
-    individuales, restantes = agrupar_alertas_antifatiga(
-        alertas_enviar, max_individuales=cfg.max_alertas_individuales
-    )
+    def enviar(texto: str) -> object:
+        return enviar_mensaje_telegram(texto, cfg.telegram_bot_token, cfg.telegram_chat_id,
+                                       dry_run=modo_dry, http_post=http_post_telegram)
 
     notificaciones: list[NotificacionEmitida] = []
-    alertas_confirmadas: list[dict] = []
+    confirmadas: set[str] = set()
+    individuales, restantes = agrupar_alertas_antifatiga(por_enviar, cfg.max_alertas_individuales)
 
     for alerta in individuales:
-        texto, resp_llm, valido, motivos = redactar_alerta_con_respaldo(
-            alerta, cfg, http_post=http_post_llm, usar_llm=usar_llm
-        )
-        res_tg = enviar_mensaje_telegram(
-            texto, cfg.telegram_bot_token, cfg.telegram_chat_id,
-            dry_run=modo_dry, http_post=http_post_telegram,
-        )
-        notificaciones.append(NotificacionEmitida(
-            alerta_zonas=(alerta["zona"],),
-            tipo_notificacion="individual",
-            mensaje=texto,
-            llm=resp_llm,
-            telegram=res_tg,
-            validacion_ok=valido,
-            motivos_validacion=motivos,
-        ))
-        if res_tg.enviado:
-            alertas_confirmadas.append(alerta)
+        frases, meta, motivos = redactar_frases(alerta, ref, cfg, http_post=http_post_llm, usar_llm=usar_llm)
+        texto = renderizar_mensaje(alerta, frases, ref, simulacion=simulacion)
+        tg = enviar(texto)
+        notificaciones.append(NotificacionEmitida((alerta["zona"],), "individual", texto, meta, tg,
+                                                  True, motivos))
+        if tg.enviado:
+            confirmadas.add(alerta["zona"])
 
-    if restantes:
-        texto_cons, resp_llm, valido, motivos = redactar_consolidado_con_respaldo(
-            restantes, res_motor["timestamp_referencia"], cfg, http_post=http_post_llm, usar_llm=usar_llm
-        )
-        res_tg = enviar_mensaje_telegram(
-            texto_cons, cfg.telegram_bot_token, cfg.telegram_chat_id,
-            dry_run=modo_dry, http_post=http_post_telegram,
-        )
-        notificaciones.append(NotificacionEmitida(
-            alerta_zonas=tuple(a["zona"] for a in restantes),
-            tipo_notificacion="consolidada",
-            mensaje=texto_cons,
-            llm=resp_llm,
-            telegram=res_tg,
-            validacion_ok=valido,
-            motivos_validacion=motivos,
-        ))
-        if res_tg.enviado:
-            alertas_confirmadas.extend(restantes)
+    if restantes:  # lista de cifras: la plantilla basta y no suma espera ni costo
+        texto = renderizar_consolidado(restantes, ref, simulacion=simulacion)
+        tg = enviar(texto)
+        notificaciones.append(NotificacionEmitida(tuple(a["zona"] for a in restantes), "consolidada", texto,
+                                                  SIN_LLM, tg, True, ()))
+        if tg.enviado:
+            confirmadas.update(a["zona"] for a in restantes)
 
-    if usar_memoria and alertas_confirmadas:
-        nueva_mem = actualizar_memoria_envios(
-            memoria_actual, alertas_confirmadas, ref_ts, ventana_horas=cfg.ventana_memoria_horas
-        )
-        guardar_memoria(nueva_mem, ruta_mem)
+    if not res_motor["alertas_emitidas"] and confirmar_sin_riesgo:
+        texto = renderizar_sin_riesgo(res_motor["resumen_ciudad"], ref, minutos_proxima_revision, simulacion=simulacion)
+        notificaciones.append(NotificacionEmitida((), "sin_riesgo", texto, SIN_LLM, enviar(texto), True, ()))
 
-    _registrar_log_agente(ruta_log_agente, res_motor, notificaciones, suprimidas_memoria)
+    # Solo se recuerda lo que Telegram confirmó: si un envío falla, la próxima corrida lo reintenta.
+    # Las zonas suprimidas sí se guardan: su evento sigue activo y eso renueva la ventana.
+    if usar_memoria:
+        no_confirmadas = {a["zona"] for a in por_enviar} - confirmadas
+        nuevo = {z: r for z, r in dedup.nuevo_estado.items() if z not in no_confirmadas}
+        nuevo.update({z: memoria[z] for z in no_confirmadas if z in memoria})
+        if nuevo or ruta_mem.exists():
+            guardar_memoria(nuevo, ruta_mem)
 
+    _registrar_log(ruta_log, res_motor, notificaciones, suprimidas)
     return {
-        "timestamp_referencia": res_motor["timestamp_referencia"],
+        "timestamp_referencia": ref,
         "fuente_clima": res_motor["fuente_clima"],
+        "simulacion": simulacion,
         "dry_run": modo_dry,
         "resumen_ciudad": res_motor["resumen_ciudad"],
-        "suprimidas_memoria": [a["zona"] for a in suprimidas_memoria],
+        "suprimidas_memoria": suprimidas,
         "costo_total_usd": round(sum(n.llm.costo_estimado_usd for n in notificaciones), 6),
         "notificaciones": [n.to_dict() for n in notificaciones],
     }
 
 
-def imprimir_salida_agente(resultado: dict) -> None:
-    resumen = resultado["resumen_ciudad"]
-    print(
-        f"[Agente Rappi Monterrey | {resultado['timestamp_referencia']} | "
-        f"fuente={resultado['fuente_clima']} | dry_run={resultado['dry_run']} | "
-        f"lluvia_max_3h={resumen['lluvia_max_3h_mm']:.1f} mm/hr | "
-        f"costo_llm=${resultado['costo_total_usd']:.6f} USD]"
-    )
-    notifs = resultado["notificaciones"]
-    if not notifs:
-        if resultado["suprimidas_memoria"]:
-            print(f"Sin envíos nuevos (suprimidas por memoria: {', '.join(resultado['suprimidas_memoria'])}).")
-        else:
-            print("Sin alertas operacionales para notificar en las próximas 3 horas.")
-        return
-
-    for idx, n in enumerate(notifs, 1):
-        print(f"\n--- Notificación {idx}/{len(notifs)} ({n['tipo_notificacion']} | modo={n['llm']['modo_redaccion']} | tg={n['telegram']['modo_envio']}) ---")
+def imprimir_salida(resultado: dict) -> None:
+    r = resultado["resumen_ciudad"]
+    print(f"[Agente Rappi Monterrey | {resultado['timestamp_referencia']} | fuente={resultado['fuente_clima']} | "
+          f"dry_run={resultado['dry_run']} | lluvia_max_3h={r['lluvia_max_3h_mm']:.1f} mm/h | "
+          f"costo_llm=${resultado['costo_total_usd']:.5f} USD]")
+    if resultado["suprimidas_memoria"]:
+        print(f"Ya avisadas (memoria): {', '.join(resultado['suprimidas_memoria'])}")
+    if not resultado["notificaciones"]:
+        print("Sin alertas nuevas en las próximas 3 horas.")
+    for i, n in enumerate(resultado["notificaciones"], 1):
+        llm = n["llm"]
+        detalle = f"{llm['modelo']} {llm['latencia_ms']} ms ${llm['costo_estimado_usd']:.5f}" if llm["modo_redaccion"] == "llm" else "plantilla"
+        print(f"\n--- {i}/{len(resultado['notificaciones'])} {n['tipo_notificacion']} | redacción: {detalle} | "
+              f"telegram: {n['telegram']['modo_envio']} {n['telegram'].get('message_id') or ''}".rstrip())
+        if n["motivos_validacion"]:
+            print(f"    (LLM descartado: {'; '.join(n['motivos_validacion'])})")
         print(n["mensaje"])
 
 
@@ -212,83 +185,81 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
-    parser = argparse.ArgumentParser(description="Agente AI con notificaciones Telegram (Módulo 3)")
-    parser.add_argument("--demo", action="store_true", help="Escenario demostrativo de tormenta")
-    parser.add_argument(
-        "--escenario",
-        type=str,
-        choices=sorted(ESCENARIOS_SIMULACION),
-        default=None,
-        help="Escenario predefinido de simulación operativa",
-    )
-    parser.add_argument("--hora-ref", type=str, default=None, help='Hora de referencia simulada ("YYYY-MM-DD HH:MM")')
-    parser.add_argument("--lluvia", type=str, default=None, help='Inyección manual ("Santiago=5.4,7.2,6.1;Centro=0,2.5,0")')
-    parser.add_argument("--fecha-historica", type=str, default=None, help='Backtesting (ej. "2024-03-08 11:00")')
-    parser.add_argument("--resumen-diario", type=str, default=None, help='Genera resumen diario para fecha YYYY-MM-DD')
-    parser.add_argument("--verificar-telegram", action="store_true", help="Verifica bot token y lista chat_id detectados")
-    parser.add_argument("--verificar-llm", action="store_true", help="Verifica conexión con el LLM local o cloud configurado")
-    parser.add_argument("--dry-run", action="store_true", default=None, help="No envía a Telegram, imprime vista previa")
-    parser.add_argument("--enviar", action="store_true", help="Exige envío real a Telegram (falla si faltan credenciales)")
-    parser.add_argument("--sin-llm", action="store_true", help="Usa plantilla determinista sin consultar LLM")
-    parser.add_argument("--sin-memoria", action="store_true", help="Ignora memoria de envíos previos")
-    parser.add_argument("--limpiar-memoria", action="store_true", help="Reinicia memoria antes de ejecutar")
-    parser.add_argument("--json", action="store_true", dest="como_json", help="Imprime salida JSON completa")
-    args = parser.parse_args()
-
+    p = argparse.ArgumentParser(description="Agente de alertas a Telegram (Módulo 3)")
+    p.add_argument("--demo", action="store_true", help="Tormenta simulada (escenario tormenta_pico)")
+    p.add_argument("--escenario", choices=sorted(ESCENARIOS_SIMULACION), default=None, help="Escenario simulado")
+    p.add_argument("--hora-ref", default=None, help='Hora simulada "YYYY-MM-DD HH:MM"')
+    p.add_argument("--lluvia", default=None, help='Lluvia manual t+1,t+2,t+3: "Santiago=5.4,7.2,6.1;Centro=0,2.5,0"')
+    p.add_argument("--fecha-historica", default=None, help='Reproduce una hora del dataset: "2024-03-08 11:00"')
+    p.add_argument("--resumen-diario", default=None, help="Resumen del día YYYY-MM-DD")
+    p.add_argument("--verificar-telegram", action="store_true", help="Comprueba el token y lista chats")
+    p.add_argument("--verificar-llm", action="store_true", help="Hace una llamada mínima al LLM")
+    p.add_argument("--dry-run", action="store_true", default=None, help="Muestra los mensajes sin enviarlos")
+    p.add_argument("--enviar", action="store_true", help="Envía a Telegram (falla si faltan credenciales)")
+    p.add_argument("--sin-llm", action="store_true", help="Redacta solo con plantilla")
+    p.add_argument("--sin-memoria", action="store_true", help="Ignora la memoria de envíos")
+    p.add_argument("--limpiar-memoria", action="store_true", help="Borra la memoria antes de correr")
+    p.add_argument("--confirmar-sin-riesgo", action="store_true", help="Si no hay alertas, envía un 'sin riesgo'")
+    p.add_argument("--cada-min", type=int, default=0, help="Repite cada N minutos (Ctrl+C para salir)")
+    p.add_argument("--json", action="store_true", dest="como_json", help="Salida JSON completa")
+    args = p.parse_args()
     cfg = cargar_configuracion()
 
     if args.verificar_llm:
-        info_llm = verificar_conexion_llm(cfg)
-        print(json.dumps(info_llm, ensure_ascii=False, indent=2))
-        return 0 if info_llm.get("ok") else 1
+        info = verificar_conexion_llm(cfg)
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0 if info.get("ok") else 1
 
     if args.verificar_telegram:
         try:
-            info = verificar_conexion_bot(cfg.telegram_bot_token)
-            print(json.dumps(info, ensure_ascii=False, indent=2))
+            print(json.dumps(verificar_conexion_bot(cfg.telegram_bot_token), ensure_ascii=False, indent=2))
             return 0
-        except ErrorTelegramAPI as exc:
-            print(f"ERROR TELEGRAM: {exc}", file=sys.stderr)
-            return 1
-        except urllib.error.HTTPError as exc:
-            print(
-                f"ERROR TELEGRAM: HTTP {exc.code}. Revisa TELEGRAM_BOT_TOKEN en .env: "
-                "debe tener la forma <número>:<clave>, tal como lo entrega @BotFather.",
-                file=sys.stderr,
-            )
+        except (ErrorTelegramAPI, urllib.error.HTTPError) as exc:
+            print(f"ERROR TELEGRAM: {exc}. TELEGRAM_BOT_TOKEN debe tener la forma <número>:<clave>, "
+                  "tal como lo entrega @BotFather.", file=sys.stderr)
             return 1
 
     dry_run = False if args.enviar else args.dry_run
+    if args.enviar and not cfg.tiene_telegram:
+        print("ERROR: --enviar exige TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID en .env", file=sys.stderr)
+        return 1
 
     if args.resumen_diario:
         try:
-            texto = generar_resumen_diario_historico(args.resumen_diario)
+            texto = generar_resumen_real_vs_proyectado(args.resumen_diario)
         except ValueError:
-            texto = generar_resumen_diario_logs(args.resumen_diario)
-        modo_dry = (not cfg.tiene_telegram) if dry_run is None else dry_run
-        tg = enviar_mensaje_telegram(texto, cfg.telegram_bot_token, cfg.telegram_chat_id, dry_run=modo_dry)
-        print(f"[Resumen Diario | tg={tg.modo_envio}]\n{texto}")
+            texto = generar_resumen_desde_logs(args.resumen_diario)
+        tg = enviar_mensaje_telegram(texto, cfg.telegram_bot_token, cfg.telegram_chat_id,
+                                     dry_run=(not cfg.tiene_telegram) if dry_run is None else dry_run)
+        print(f"[Resumen diario | telegram: {tg.modo_envio}]\n{texto}")
         return 0
 
-    usa_simulacion = args.demo or args.escenario is not None or args.lluvia is not None or args.hora_ref is not None
-    modo = "demo" if usa_simulacion else "vivo"
-    resultado = ejecutar_agente(
-        modo=modo,
-        fecha_historica=args.fecha_historica,
-        escenario=args.escenario,
-        hora_ref=args.hora_ref,
-        lluvia_personalizada=args.lluvia,
-        dry_run=dry_run,
-        usar_llm=not args.sin_llm,
-        usar_memoria=not args.sin_memoria,
-        limpiar_memoria=args.limpiar_memoria,
-        config=cfg,
+    simulado = args.demo or args.escenario or args.lluvia or args.hora_ref
+    parametros = dict(
+        modo="demo" if simulado else "vivo", fecha_historica=args.fecha_historica, escenario=args.escenario,
+        hora_ref=args.hora_ref, lluvia_personalizada=args.lluvia, dry_run=dry_run, usar_llm=not args.sin_llm,
+        usar_memoria=not args.sin_memoria, confirmar_sin_riesgo=args.confirmar_sin_riesgo,
+        minutos_proxima_revision=args.cada_min or 30, config=cfg,
     )
-    if args.como_json:
-        print(json.dumps(resultado, ensure_ascii=False, indent=2))
-    else:
-        imprimir_salida_agente(resultado)
-    return 0
+    limpiar = args.limpiar_memoria
+    while True:
+        try:
+            resultado = ejecutar_agente(limpiar_memoria=limpiar, **parametros)
+            print(json.dumps(resultado, ensure_ascii=False, indent=2) if args.como_json else "", end="")
+            if not args.como_json:
+                imprimir_salida(resultado)
+        except Exception as exc:  # noqa: BLE001  en el bucle, una corrida fallida no detiene el monitoreo
+            if not args.cada_min:
+                raise
+            logger.error("Corrida fallida, se reintenta en %s min: %s", args.cada_min, exc)
+        if not args.cada_min:
+            return 0
+        limpiar = False
+        try:
+            time.sleep(args.cada_min * 60)
+        except KeyboardInterrupt:
+            print("\nMonitoreo detenido.")
+            return 0
 
 
 if __name__ == "__main__":

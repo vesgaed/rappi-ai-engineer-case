@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -44,8 +45,10 @@ def evaluar_deduplicacion(
     estado_vigente: dict[str, EstadoMemoriaZona] = {}
     for zona, reg_raw in estado_actual.items():
         reg = reg_raw if isinstance(reg_raw, EstadoMemoriaZona) else EstadoMemoriaZona.from_dict(reg_raw)
-        emitida_ts = pd.Timestamp(reg.emitida_en)
-        horas_transcurridas = (ref_ts - emitida_ts).total_seconds() / 3600.0
+        # La ventana cuenta desde la última vez que se detectó el evento, no desde el primer aviso:
+        # mientras la lluvia sigue, es el mismo evento y no se repite la alerta.
+        ultima_ts = pd.Timestamp(reg.ultima_deteccion or reg.emitida_en)
+        horas_transcurridas = (ref_ts - ultima_ts).total_seconds() / 3600.0
         if 0.0 <= horas_transcurridas < ventana_horas:
             estado_vigente[zona] = reg
 
@@ -58,7 +61,8 @@ def evaluar_deduplicacion(
         previa = nuevo_estado.get(alerta.zona)
 
         if previa is not None and not _debe_escalar(alerta, previa):
-            suprimidas.append((alerta, f"duplicada_en_ventana_{ventana_horas:g}h"))
+            suprimidas.append((alerta, f"mismo_evento_ventana_{ventana_horas:g}h"))
+            nuevo_estado[alerta.zona] = replace(previa, ultima_deteccion=ref_ts.strftime("%Y-%m-%d %H:%M:%S"))
             continue
 
         emitida = alerta.with_escalamiento(previa is not None)
@@ -69,6 +73,7 @@ def evaluar_deduplicacion(
             tipo_alerta=emitida.tipo_alerta,
             earnings_recomendado_mxn=emitida.earnings_recomendado_mxn,
             precipitacion_esperada_mm=emitida.precipitacion_esperada_mm,
+            ultima_deteccion=ref_ts.strftime("%Y-%m-%d %H:%M:%S"),
         )
 
     return ResultadoDeduplicacion(

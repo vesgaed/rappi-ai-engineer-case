@@ -74,6 +74,7 @@ def ejecutar_motor(
         & (pronostico["timestamp"] <= ref_hora + pd.Timedelta(hours=3))
     ]
     lluvia_max_3h = float(prox_3h["precipitation_mm"].max()) if not prox_3h.empty else 0.0
+    zona_lluvia_max = str(prox_3h.loc[prox_3h["precipitation_mm"].idxmax(), "zone"]) if not prox_3h.empty else ""
     zonas_con_lluvia = int(prox_3h.loc[prox_3h["precipitation_mm"] >= 0.5, "zone"].nunique())
 
     emitidas, suprimidas = filtrar_y_registrar_alertas(
@@ -94,6 +95,7 @@ def ejecutar_motor(
         "total_zonas_evaluadas": int(pronostico["zone"].nunique()),
         "resumen_ciudad": {
             "lluvia_max_3h_mm": round(lluvia_max_3h, 2),
+            "zona_lluvia_max": zona_lluvia_max,
             "zonas_con_lluvia_efectiva": zonas_con_lluvia,
         },
         "alertas_emitidas": emitidas,

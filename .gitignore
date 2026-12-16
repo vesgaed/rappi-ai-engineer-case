@@ -18,3 +18,5 @@ Thumbs.db
 logs/
 **/estado_alertas.json
 **/memoria_agente.json
+**/memoria_vivo.json
+**/memoria_simulacion.json

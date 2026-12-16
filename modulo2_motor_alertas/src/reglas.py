@@ -31,7 +31,7 @@ if str(MODULO1_SRC) not in sys.path:
 from metricas import CORTES_LLUVIA, ETIQUETAS_LLUVIA, HORAS_PICO, SALUDABLE_MAX, UMBRAL_SATURACION  # noqa: E402
 
 MIN_PEDIDOS_ALERTA = 3.0     # de madrugada un ratio alto con 1-2 pedidos es ruido (P1)
-UMBRAL_RATIO_ALERTA = 1.35   # backtest: 97 % de las saturaciones detectadas, 99 % de alertas con ratio real > 1.2
+UMBRAL_RATIO_ALERTA = 1.5    # backtest: misma detección que 1.35 (97 %) con 11 alertas menos; 100 % con ratio real > 1.2
 UMBRAL_CRITICO = 2.4
 PRIMA_MIN_MXN = 5            # un bono menor no mueve la flota de forma medible (P4)
 EARNINGS_MAX_MXN = 97        # máximo pagado en el histórico: no se extrapola más allá
@@ -111,7 +111,7 @@ def umbral_lluvia_zona(nivel_sensibilidad: str, hora: int) -> float:
 
 
 def clasificar_riesgo(ratio_proy: float, nivel_sensibilidad: str = "Normal", lluvia_mm: float = 0.0) -> str:
-    """BAJO < 1.35 ≤ MEDIO < 1.8 ≤ ALTO < 2.4 ≤ CRÍTICO; zona Crítica con ≥ 2 mm/h es al menos ALTO."""
+    """BAJO < 1.5 ≤ MEDIO < 1.8 ≤ ALTO < 2.4 ≤ CRÍTICO; zona Crítica con ≥ 2 mm/h es al menos ALTO."""
     if ratio_proy >= UMBRAL_CRITICO:
         riesgo = "CRÍTICO"
     elif ratio_proy >= UMBRAL_SATURACION:
@@ -231,14 +231,22 @@ def elegir_objetivo(proyecciones: list[dict]) -> dict | None:
         horizonte_max = max(p["horizonte_h"] for p in inmediatas)
         ventana = {0: "en la hora en curso", 1: "en la próxima hora"}.get(horizonte_max, "en las próximas 2 horas")
         lluvia = max(p["precipitation_mm"] for p in proyecciones if p["horizonte_h"] <= 2)
+        # P5: el pago solo mueve la flota en la misma hora (sin efecto rezagado).
+        # Se decide ya, pero el pago rige desde la primera hora en riesgo, no antes.
+        primera = min(inmediatas, key=lambda p: p["horizonte_h"])
+        if primera["horizonte_h"] == 0:
+            ventana_accion = "en los próximos 30 min"
+        else:
+            ventana_accion = f"desde las {primera['hora']:02d}:00 (programarlo en los próximos 30 min)"
         return {"proy": objetivo, "tipo": "ACCION_INMEDIATA", "ventana_texto": ventana,
-                "ventana_accion": "en los próximos 30 min", "lluvia": lluvia}
+                "ventana_accion": ventana_accion, "lluvia": lluvia,
+                "aplicar_desde": primera["timestamp"].strftime("%Y-%m-%d %H:%M")}
     t3 = [p for p in proyecciones if p["horizonte_h"] == 3 and p["dispara"]]
     if t3:
         p = t3[0]
         return {"proy": p, "tipo": "PRE_ALERTA_MONITOREO", "ventana_texto": "en 3 horas",
                 "ventana_accion": f"confirmar en 60 min (para las {p['hora']:02d}:00 h)",
-                "lluvia": p["precipitation_mm"]}
+                "lluvia": p["precipitation_mm"], "aplicar_desde": p["timestamp"].strftime("%Y-%m-%d %H:%M")}
     return None
 
 
@@ -275,6 +283,7 @@ def construir_alerta(zona: str, eleccion: dict, secundarias: list[str]) -> dict:
         "prima_mxn": p["prima_mxn"],
         "accion_recomendada": accion,
         "ventana_accion": eleccion["ventana_accion"],
+        "aplicar_desde": eleccion["aplicar_desde"],
         "zonas_secundarias": secundarias,
         "es_escalamiento": False,
         "evidencia_historica": {

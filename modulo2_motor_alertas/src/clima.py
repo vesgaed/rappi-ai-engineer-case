@@ -35,14 +35,11 @@ COLUMNAS_PRONOSTICO = [
     "hour",
     "day_type",
     "precipitation_mm",
-    "lat_consulta",
-    "lon_consulta",
-    "lat_api",
-    "lon_api",
-    "metodo_mapeo",
-    "distancia_grilla_km",
+    "puntos_api",      # celdas del API que cayeron dentro del polígono de la zona
+    "metodo_mapeo",    # "poligono" o "centroide" (zona sin celdas propias)
     "fuente",
 ]
+PASO_MALLA_GRADOS = 0.04  # ~4 km: 52 puntos de malla + 14 centroides por consulta
 
 
 logger = logging.getLogger("rappi.modulo2.clima")
@@ -117,6 +114,24 @@ def _tipo_dia(ts: pd.Timestamp) -> str:
     return "Fin de semana" if ts.day_of_week >= 5 else "Semana laboral"
 
 
+def puntos_de_consulta(catalogo: pd.DataFrame, geometrias: list, paso: float = PASO_MALLA_GRADOS) -> list[tuple[float, float]]:
+    """Centroides de las 14 zonas más una malla de puntos dentro de los polígonos."""
+    puntos = [(float(r.latitude_center), float(r.longitude_center)) for r in catalogo.itertuples()]
+    lon_min = min(g.bounds[0] for _, _, g in geometrias)
+    lat_min = min(g.bounds[1] for _, _, g in geometrias)
+    lon_max = max(g.bounds[2] for _, _, g in geometrias)
+    lat_max = max(g.bounds[3] for _, _, g in geometrias)
+    lon = lon_min
+    while lon <= lon_max:
+        lat = lat_min
+        while lat <= lat_max:
+            if asignar_zona(lat, lon, geometrias, distancia_max_km=0)[1] == "dentro":
+                puntos.append((round(lat, 4), round(lon, 4)))
+            lat += paso
+        lon += paso
+    return puntos
+
+
 def obtener_pronostico_open_meteo(
     catalogo: pd.DataFrame | None = None,
     geometrias: list | None = None,
@@ -124,62 +139,64 @@ def obtener_pronostico_open_meteo(
     forecast_days: int = 2,
     timeout: float = 10.0,
 ) -> tuple[pd.DataFrame, pd.Timestamp]:
-    """Consulta forecast horario en Open-Meteo para las 14 zonas y mapea vía polígonos WKT."""
+    """Pronóstico horario por zona desde Open-Meteo.
+
+    1. Consulta centroides + malla de puntos en una sola petición.
+    2. Open-Meteo responde con la celda de su grilla más cercana; esa coordenada DEVUELTA se
+       asigna a una zona con los polígonos WKT (punto en polígono).
+    3. La lluvia de la zona es el promedio de sus celdas. Si una zona no recibe ninguna celda,
+       se usa la respuesta de su centroide.
+    """
     catalogo = catalogo if catalogo is not None else cargar_centroides()
     geometrias = geometrias if geometrias is not None else cargar_geometrias()
-
-    # Mapeo y verificación estricta de los 14 centroides contra los polígonos WKT
-    mapeos: list[tuple[str, str]] = []
-    for row in catalogo.itertuples():
-        zona_wkt, metodo = mapear_coordenada_a_zona(row.latitude_center, row.longitude_center, geometrias)
-        if zona_wkt is None:
-            raise ErrorClimaAPI(f"Coordenada ({row.latitude_center}, {row.longitude_center}) fuera del área operativa")
-        mapeos.append((zona_wkt, metodo))
+    puntos = puntos_de_consulta(catalogo, geometrias)
 
     params = urllib.parse.urlencode({
-        "latitude": ",".join(f"{v:.4f}" for v in catalogo["latitude_center"]),
-        "longitude": ",".join(f"{v:.4f}" for v in catalogo["longitude_center"]),
+        "latitude": ",".join(f"{lat:.4f}" for lat, _ in puntos),
+        "longitude": ",".join(f"{lon:.4f}" for _, lon in puntos),
         "hourly": "precipitation",
         "timezone": "America/Monterrey",
         "forecast_days": str(forecast_days),
     })
-    url = f"{OPEN_METEO_URL}?{params}"
-    payload = consultar_open_meteo_con_reintentos(url, http_get=http_get, timeout=timeout)
+    payload = consultar_open_meteo_con_reintentos(f"{OPEN_METEO_URL}?{params}", http_get=http_get, timeout=timeout)
     respuestas = payload if isinstance(payload, list) else [payload]
-    if len(respuestas) != len(catalogo):
-        raise ErrorClimaAPI(f"Se esperaban {len(catalogo)} series de Open-Meteo y llegaron {len(respuestas)}")
+    if len(respuestas) != len(puntos):
+        raise ErrorClimaAPI(f"Se esperaban {len(puntos)} series de Open-Meteo y llegaron {len(respuestas)}")
 
     filas: list[dict] = []
-    for row, (zona_wkt, metodo), resp in zip(catalogo.itertuples(), mapeos, respuestas):
+    celdas_vistas: set[tuple[float, float]] = set()
+    for i, resp in enumerate(respuestas):
+        celda = (float(resp.get("latitude", puntos[i][0])), float(resp.get("longitude", puntos[i][1])))
+        zona_celda, _ = asignar_zona(celda[0], celda[1], geometrias)  # tolera 2 km por polígonos truncados
+        es_centroide = i < len(catalogo)
         hourly = resp.get("hourly") or {}
-        tiempos = hourly.get("time") or []
-        precips = hourly.get("precipitation") or []
-        lat_api = float(resp.get("latitude", row.latitude_center))
-        lon_api = float(resp.get("longitude", row.longitude_center))
-        dist_grilla = round(_distancia_aprox_km(row.latitude_center, row.longitude_center, lat_api, lon_api), 2)
-
-        for t_str, mm in zip(tiempos, precips):
+        for t_str, mm in zip(hourly.get("time") or [], hourly.get("precipitation") or []):
             # Open-Meteo marca la lluvia acumulada en la hora PREVIA (https://open-meteo.com/en/docs):
             # el valor de las 16:00 es la lluvia de 15:00 a 16:00. Restamos 1 h para alinearlo con HOUR.
             ts = pd.Timestamp(t_str) - pd.Timedelta(hours=1)
-            filas.append({
-                "zone": zona_wkt,
-                "timestamp": ts,
-                "date": ts.strftime("%Y-%m-%d"),
-                "hour": int(ts.hour),
-                "day_type": _tipo_dia(ts),
-                "precipitation_mm": float(0.0 if mm is None else mm),
-                "lat_consulta": float(row.latitude_center),
-                "lon_consulta": float(row.longitude_center),
-                "lat_api": lat_api,
-                "lon_api": lon_api,
-                "metodo_mapeo": metodo,
-                "distancia_grilla_km": dist_grilla,
-                "fuente": "open-meteo",
-            })
+            mm = float(0.0 if mm is None else mm)
+            if es_centroide:
+                filas.append({"zone": catalogo.iloc[i]["zone"], "timestamp": ts, "mm": mm, "tipo": "centroide", "celda": celda})
+            if zona_celda is not None and celda not in celdas_vistas:
+                filas.append({"zone": zona_celda, "timestamp": ts, "mm": mm, "tipo": "poligono", "celda": celda})
+        if zona_celda is not None:
+            celdas_vistas.add(celda)
+    if not filas:
+        raise ErrorClimaAPI("Open-Meteo no devolvió series horarias")
 
-    df = pd.DataFrame(filas, columns=COLUMNAS_PRONOSTICO)
-    return df, ahora_monterrey()
+    crudo = pd.DataFrame(filas)
+    por_poligono = crudo[crudo["tipo"] == "poligono"]
+    zonas_sin_celda = set(catalogo["zone"]) - set(por_poligono["zone"])
+    usar = pd.concat([por_poligono, crudo[(crudo["tipo"] == "centroide") & crudo["zone"].isin(zonas_sin_celda)]])
+    df = (usar.groupby(["zone", "timestamp"])
+              .agg(precipitation_mm=("mm", "mean"), puntos_api=("celda", "nunique"), metodo_mapeo=("tipo", "first"))
+              .reset_index())
+    df["precipitation_mm"] = df["precipitation_mm"].round(2)
+    df["date"] = df["timestamp"].dt.strftime("%Y-%m-%d")
+    df["hour"] = df["timestamp"].dt.hour.astype(int)
+    df["day_type"] = df["timestamp"].map(_tipo_dia)
+    df["fuente"] = "open-meteo"
+    return df[COLUMNAS_PRONOSTICO], ahora_monterrey()
 
 
 def obtener_pronostico_historico(

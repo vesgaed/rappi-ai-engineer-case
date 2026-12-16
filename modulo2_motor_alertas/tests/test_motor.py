@@ -15,6 +15,7 @@ sys.path.insert(0, str(MODULO2_DIR))
 sys.path.insert(0, str(MODULO2_DIR / "src"))
 
 import clima  # noqa: E402
+from zonas import asignar_zona  # noqa: E402,F401
 import deduplicacion  # noqa: E402
 import motor  # noqa: E402
 import reglas  # noqa: E402
@@ -46,28 +47,39 @@ def _construir_pronostico_base(momento_ref: str, lluvia_por_zona_offset: dict[st
     return pd.DataFrame(filas)
 
 
-def test_mapeo_14_centroides_wkt_y_offset_grilla():
+def _fake_open_meteo(lluvia_por_zona: dict, desplazamiento=(0.0, 0.0), horas=("2026-12-15T15:00", "2026-12-15T16:00")):
+    """Simula Open-Meteo: responde una serie por cada coordenada pedida, ajustada a su 'grilla'."""
+    geometrias = clima.cargar_geometrias()
+
+    def http_get(url: str, timeout: float = 10.0):
+        lats = [float(v) for v in re.search(r"latitude=([^&]+)", url).group(1).replace("%2C", ",").split(",")]
+        lons = [float(v) for v in re.search(r"longitude=([^&]+)", url).group(1).replace("%2C", ",").split(",")]
+        respuestas = []
+        for lat, lon in zip(lats, lons):
+            celda = (round(lat + desplazamiento[0], 2), round(lon + desplazamiento[1], 2))
+            zona, _ = clima.asignar_zona(celda[0], celda[1], geometrias)
+            mm = lluvia_por_zona.get(zona, 0.0)
+            respuestas.append({"latitude": celda[0], "longitude": celda[1],
+                               "hourly": {"time": list(horas), "precipitation": [0.0, mm]}})
+        return respuestas
+    return http_get
+
+
+def test_coordenadas_devueltas_por_el_api_se_mapean_con_poligonos():
     catalogo = clima.cargar_centroides()
+    llamadas = []
 
-    def fake_http_get(url: str, timeout: float = 10.0):
-        # Simula respuesta batch de Open-Meteo con desplazamiento de grilla (~0.05 grados)
-        return [
-            {
-                "latitude": float(r.latitude_center) + 0.04,
-                "longitude": float(r.longitude_center) - 0.03,
-                "hourly": {
-                    "time": ["2026-12-15T15:00", "2026-12-15T16:00"],
-                    "precipitation": [0.0, 2.5 if r.zone == "Santiago" else 0.0],
-                },
-            }
-            for r in catalogo.itertuples()
-        ]
+    def espia(url, timeout=10.0):
+        llamadas.append(url)
+        return _fake_open_meteo({"Santiago": 2.5}, desplazamiento=(0.01, -0.01))(url, timeout)
 
-    df, _ = clima.obtener_pronostico_open_meteo(catalogo=catalogo, http_get=fake_http_get)
-    assert df["zone"].nunique() == 14
-    assert len(df) == 28
-    assert (df["distancia_grilla_km"] > 0).all()
-    assert set(df["metodo_mapeo"].unique()) == {"dentro", "cercana"}
+    df, _ = clima.obtener_pronostico_open_meteo(catalogo=catalogo, http_get=espia)
+    assert len(llamadas) == 1                                      # una sola petición batch
+    assert df["zone"].nunique() == 14 and len(df) == 28
+    assert (df["puntos_api"] >= 1).all()
+    assert df[(df["zone"] == "Santiago") & (df["hour"] == 15)]["precipitation_mm"].iloc[0] == 2.5
+    assert df[(df["zone"] != "Santiago")]["precipitation_mm"].max() == 0.0
+    assert "poligono" in set(df["metodo_mapeo"])
 
 
 def test_error_api_reintenta_y_falla_limpio(monkeypatch):
@@ -264,17 +276,7 @@ def test_pago_con_tope_historico_y_ratio_con_accion():
 
 def test_open_meteo_se_corre_una_hora():
     """Open-Meteo marca a las 16:00 la lluvia de 15:00-16:00: el motor debe evaluarla como hora 15."""
-    catalogo = clima.cargar_centroides()
-
-    def fake_http_get(url: str, timeout: float = 10.0):
-        return [
-            {"latitude": float(r.latitude_center), "longitude": float(r.longitude_center),
-             "hourly": {"time": ["2026-12-15T15:00", "2026-12-15T16:00"],
-                        "precipitation": [0.0, 6.0 if r.zone == "Santiago" else 0.0]}}
-            for r in catalogo.itertuples()
-        ]
-
-    df, _ = clima.obtener_pronostico_open_meteo(catalogo=catalogo, http_get=fake_http_get)
+    df, _ = clima.obtener_pronostico_open_meteo(http_get=_fake_open_meteo({"Santiago": 6.0}))
     santiago = df[(df["zone"] == "Santiago") & (df["precipitation_mm"] > 0)]
     assert santiago["hour"].tolist() == [15]
 
@@ -293,6 +295,7 @@ def test_hora_en_curso_es_accion_inmediata():
 
 def test_zona_critica_con_lluvia_es_al_menos_alto():
     assert reglas.clasificar_riesgo(1.40, "Crítica", 2.5) == "ALTO"
-    assert reglas.clasificar_riesgo(1.40, "Crítica", 1.0) == "MEDIO"
-    assert reglas.clasificar_riesgo(1.40, "Normal", 6.0) == "MEDIO"
+    assert reglas.clasificar_riesgo(1.40, "Crítica", 1.0) == "BAJO"
+    assert reglas.clasificar_riesgo(1.60, "Crítica", 1.0) == "MEDIO"
+    assert reglas.clasificar_riesgo(1.60, "Normal", 6.0) == "MEDIO"
     assert reglas.clasificar_riesgo(2.50, "Normal", 6.0) == "CRÍTICO"

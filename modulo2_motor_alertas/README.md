@@ -5,7 +5,7 @@
 ## Componentes
 - `src/clima.py`: consulta *batch* a **Open-Meteo** (`hourly=precipitation`, `timezone=America/Monterrey`, sin API key), corrida 1 h para alinear la lluvia con `HOUR` del dataset, mapeo con los polígonos de zona y modos de simulación e histórico.
 - `src/reglas.py`: proyecta el ratio con lluvia contra la **base comparable** (hora seca a tarifa base), umbrales por sensibilidad (`Crítica / Alta / Normal`) y franja (`pico / valle`), filtro de madrugada, acción inmediata (hora en curso a t+2) vs pre-alerta (t+3) y pago `"de X a Y MXN"` para llevar el ratio a `1.2`, con tope en 97 MXN (máximo histórico).
-- `backtest.py`: deja un evento de lluvia fuera, ajusta con el resto y mide error y detección (error medio 0.39; detecta el 97 % de las saturaciones con el umbral 1.35).
+- `backtest.py`: deja un evento de lluvia fuera, ajusta con el resto y mide error y detección (error medio 0.39; detecta el 97 % de las saturaciones con el umbral 1.5; en hora pico iguala a la regla trivial "llueve en pico", su aporte está fuera de pico y en el monto).
 - `src/deduplicacion.py`: deduplicación por ventana configurable (`3 h`) con re-emisión por escalamiento y auditoría en `logs/motor_alertas.jsonl`.
 - `motor.py`: script ejecutable CLI y función `ejecutar_motor()` lista para el Módulo 3.
 - `justificacion_umbrales.pdf` / `justificacion_umbrales.md`: documento ejecutivo de 1 página con la evidencia histórica de cada regla (PDF y Markdown).
