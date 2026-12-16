@@ -15,7 +15,7 @@
 - consulta muchos puntos en una sola petición;
 - no pide API key.
 
-WeatherAPI y OpenWeatherMap piden key, y el plan gratuito de OpenWeatherMap entrega bloques de 3 h.
+WeatherAPI y OpenWeatherMap también sirven (ambas con pronóstico horario), pero piden key y registro; Open-Meteo no.
 
 **Cómo se mapea la lluvia a cada zona:**
 1. Se consultan los 14 centroides y una malla de 0.04° (52 puntos dentro de los polígonos).

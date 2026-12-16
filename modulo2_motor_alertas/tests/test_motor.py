@@ -299,3 +299,28 @@ def test_zona_critica_con_lluvia_es_al_menos_alto():
     assert reglas.clasificar_riesgo(1.60, "Crítica", 1.0) == "MEDIO"
     assert reglas.clasificar_riesgo(1.60, "Normal", 6.0) == "MEDIO"
     assert reglas.clasificar_riesgo(2.50, "Normal", 6.0) == "CRÍTICO"
+
+
+SALIDA_2C_ESPERADA = """[Motor Rappi Monterrey | 2026-12-15 15:00 | fuente=demo | zonas=14/14 | lluvia_max_3h=7.2 mm/hr]
+Alertas emitidas: 2
+
+Zona: Santiago
+Precipitación esperada: 7.2 mm/hr en las próximas 2 horas
+Riesgo: ALTO (ratio proyectado ~1.7 basado en histórico)
+Acción recomendada: subir earnings de 53 a 62 MXN desde las 16:00 (programarlo en los próximos 30 min)
+Zonas secundarias a monitorear: Carretera Nacional, Santa Catarina
+------------------------------------------------------------
+Zona: Carretera Nacional
+Precipitación esperada: 5.8 mm/hr en las próximas 2 horas
+Riesgo: ALTO (ratio proyectado ~1.6 basado en histórico)
+Acción recomendada: subir earnings de 54 a 61 MXN desde las 16:00 (programarlo en los próximos 30 min)
+Zonas secundarias a monitorear: Santiago, Santa Catarina"""
+
+
+def test_salida_2c_fija(tmp_path, capsys):
+    """Fija la salida 2c del escenario frente_sur: cualquier cambio al motor que la altere debe ser deliberado."""
+    resultado = motor.ejecutar_motor(escenario="frente_sur", limpiar_estado=True,
+                                     ruta_estado=tmp_path / "estado.json", ruta_log=tmp_path / "log.jsonl")
+    motor.imprimir_reporte(resultado)
+    salida = "\n".join(l.rstrip() for l in capsys.readouterr().out.strip().splitlines())
+    assert salida == SALIDA_2C_ESPERADA

@@ -52,7 +52,7 @@ rappi-case/
 
 ## Cómo reproducir
 
-Requisitos: Python 3.14 (versión con la que se probó) y git.
+Requisitos: Python 3.14 (la versión con la que se probó desde un clon limpio; las versiones de `requirements.txt` están fijadas para ella) y git.
 
 ```bash
 # 1. Entorno
@@ -67,14 +67,16 @@ python modulo1_diagnostico/src/etl.py
 # 3. Tests
 python -m pytest -q
 
-# 4. Análisis: abrir los notebooks en orden
-#    modulo1_diagnostico/01_proceso_etl.ipynb
-#    modulo1_diagnostico/02_diagnostico_p1_p5.ipynb
+# 4. Análisis: abrir los notebooks en orden (o ejecutarlos completos desde la terminal)
+pip install jupyter
+jupyter nbconvert --to notebook --execute --inplace modulo1_diagnostico/01_proceso_etl.ipynb
+jupyter nbconvert --to notebook --execute --inplace modulo1_diagnostico/02_diagnostico_p1_p5.ipynb
 
 # 5. Motor de alertas (Módulo 2)
 python modulo2_motor_alertas/motor.py                 # en vivo (Open-Meteo)
 python modulo2_motor_alertas/motor.py --demo          # escenario demostrativo
-python modulo2_motor_alertas/motor.py --escenario frente_sur   # salida 2c del caso
+python modulo2_motor_alertas/motor.py --escenario frente_sur --limpiar-estado   # salida 2c del caso
+#   (--limpiar-estado: sin él, una segunda corrida dentro de 3 h suprime las alertas ya emitidas, por diseño)
 python modulo2_motor_alertas/backtest.py                        # validación del modelo
 
 # 6. Agente AI + Telegram (Módulo 3). Sin --enviar solo muestra la vista previa.
@@ -116,6 +118,15 @@ El ETL **se detiene** si falla un control crítico (duplicados, vacíos, negativ
 - `urban_profile`, `terrain_profile`, `elevation_rel_m` y `road_access_type` son **supuestos del analista** derivados de `DESCRIPTION`, no datos del caso. La elevación es relativa al valle.
 - Las bandas de ratio 0.5–0.9 ("Holgura") y 1.2–1.8 ("Alerta") son propias; las del caso son < 0.5, 0.9–1.2 y > 1.8.
 - Las definiciones del análisis (ratio agregado, base seca, earnings de referencia, evento de lluvia) están en `modulo1_diagnostico/src/metricas.py` y en el glosario del notebook 02.
+
+## Limitaciones (declaradas)
+
+- **Datos sintéticos de un solo mes** (marzo 2024, 11 eventos de lluvia): los efectos por zona tienen intervalos amplios; los umbrales se recalibran con más meses.
+- **La lluvia histórica se modela como causa, pero el pago extra se confunde con ella:** las horas lluviosas suelen pagar más, por eso el efecto de la lluvia se estima sobre una base comparable (ver `docs/revision_critica.md`, C12).
+- **El sistema no recibe datos en vivo de repartidores, pedidos ni de la tarifa vigente:** proyecta con el histórico por zona y hora más el pronóstico. En producción esas tres señales vendrían de la operación de Rappi.
+- **Saturación en seco:** 348 de las 513 horas saturadas son horas pico sin recargo y sin lluvia. El motor de lluvia no las cubre; es un hallazgo y una recomendación del Módulo 1.
+- **Polígonos de Santiago y Carretera Nacional** truncados en el origen y reconstruidos (forma aproximada).
+- **Pronóstico:** Open-Meteo con desfase de −1 h asumido y una malla de 52 puntos; el error del pronóstico no se modela.
 
 ## Costo estimado de API
 

@@ -148,7 +148,7 @@ def redactar_frases(alerta: Mapping, timestamp_ref: str, config: ConfigAgente, h
     Si el LLM se usó, los metadatos suman tokens, costo y latencia de todos los intentos.
     """
     if not (usar_llm and config.tiene_llm):
-        return frases_plantilla(alerta, timestamp_ref), _respuesta_plantilla(), ("sin LLM configurado",)
+        return frases_plantilla(alerta, timestamp_ref), _respuesta_plantilla(), ("plantilla (sin LLM configurado o --sin-llm)",)
 
     motivos: tuple[str, ...] = ()
     t_in = t_out = latencia = 0
