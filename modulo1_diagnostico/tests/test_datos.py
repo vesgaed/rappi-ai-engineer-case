@@ -1,5 +1,6 @@
 """Tests del ETL, la asignación geográfica y las definiciones. Ejecutar desde la raíz del repo: python -m pytest -q"""
 
+import re
 import sys
 from pathlib import Path
 
@@ -116,3 +117,93 @@ def test_eventos_lluvia_consecutivos():
     assert eventos[4] != eventos[2]                  # se cortó en la hora 13
     assert eventos[5] != eventos[4]                  # otro día = otro evento
     assert pd.isna(eventos[0]) and pd.isna(eventos[3])
+
+
+# ---------------------------------------------------------------- Salidas del Módulo 1 (insights y figuras)
+def test_tablas_insights_existen_y_sin_nulos():
+    modulo_dir = Path(__file__).resolve().parents[1]
+    insights_dir = modulo_dir / "data" / "insights"
+    esperados = {
+        "base_operativa_zona_hora.csv": 672,
+        "efecto_lluvia_zona_bin.csv": 70,
+        "sensibilidad_zona.csv": 14,
+        "respuesta_earnings.csv": 14,
+    }
+    for archivo, filas in esperados.items():
+        ruta = insights_dir / archivo
+        assert ruta.exists(), f"Falta {archivo}"
+        df = pd.read_csv(ruta)
+        assert len(df) == filas
+        assert df.isna().sum().sum() == 0
+        assert df["zone"].nunique() == 14
+
+
+def test_niveles_sensibilidad_coherentes():
+    insights_dir = Path(__file__).resolve().parents[1] / "data" / "insights"
+    sens = pd.read_csv(insights_dir / "sensibilidad_zona.csv").set_index("zone")
+    resp = pd.read_csv(insights_dir / "respuesta_earnings.csv").set_index("zone")
+    assert sens.loc["Santiago", "nivel_sensibilidad"] == "Crítica"
+    assert sens.loc["Carretera Nacional", "nivel_sensibilidad"] == "Crítica"
+    assert (resp["earnings_recomendado"] > resp["earnings_ref_pico"]).all()
+
+
+def test_figuras_modulo1_generadas():
+    figuras_dir = Path(__file__).resolve().parents[1] / "figuras"
+    esperadas = [
+        "ctx_curva_horaria.png",
+        "p1_saturacion_zona_hora.png",
+        "p2_mecanismo_lluvia.png",
+        "p3_sensibilidad_zonas.png",
+        "p4_calibracion_earnings.png",
+        "p5_earnings_saturacion.png",
+    ]
+    for nombre in esperadas:
+        ruta = figuras_dir / nombre
+        assert ruta.exists(), f"Falta figura {nombre}"
+        assert ruta.stat().st_size > 10_000, f"Figura vacía o dañada: {nombre}"
+
+
+def test_resumen_ejecutivo_pdf_una_pagina():
+    ruta_pdf = Path(__file__).resolve().parents[1] / "resumen_hallazgos.pdf"
+    assert ruta_pdf.exists(), "Falta resumen_hallazgos.pdf"
+    contenido = ruta_pdf.read_bytes()
+    assert contenido.startswith(b"%PDF-")
+    paginas = len(re.findall(rb"/Type\s*/Page\b", contenido))
+    assert paginas == 1, f"Se esperaba 1 página exacta en el PDF, tiene {paginas}"
+
+
+def test_informe_hallazgos_completo_pdf_valido():
+    ruta_pdf = Path(__file__).resolve().parents[1] / "informe_hallazgos_completo.pdf"
+    assert ruta_pdf.exists(), "Falta informe_hallazgos_completo.pdf"
+    contenido = ruta_pdf.read_bytes()
+    assert contenido.startswith(b"%PDF-")
+    assert len(contenido) > 300_000, "El informe completo debe incluir las 6 figuras embebidas"
+    paginas = len(re.findall(rb"/Type\s*/Page\b", contenido))
+    assert 4 <= paginas <= 8, f"Extensión inesperada en informe completo: {paginas} páginas"
+
+
+def test_documentos_markdown_hallazgos_completos():
+    mod1 = Path(__file__).resolve().parents[1]
+    resumen_md = mod1 / "resumen_hallazgos.md"
+    completo_md = mod1 / "informe_hallazgos_completo.md"
+    assert resumen_md.exists(), "Falta resumen_hallazgos.md"
+    assert completo_md.exists(), "Falta informe_hallazgos_completo.md"
+
+    txt_resumen = resumen_md.read_text(encoding="utf-8")
+    txt_completo = completo_md.read_text(encoding="utf-8")
+    for p in ("P1", "P2", "P3", "P4", "P5"):
+        assert p in txt_resumen, f"Falta {p} en resumen_hallazgos.md"
+        assert p in txt_completo, f"Falta {p} en informe_hallazgos_completo.md"
+
+    figuras = [
+        "ctx_curva_horaria.png",
+        "p1_saturacion_zona_hora.png",
+        "p2_mecanismo_lluvia.png",
+        "p3_sensibilidad_zonas.png",
+        "p4_calibracion_earnings.png",
+        "p5_earnings_saturacion.png",
+    ]
+    for fig in figuras:
+        assert f"figuras/{fig}" in txt_completo, f"Falta enlace a figuras/{fig} en informe_hallazgos_completo.md"
+
+

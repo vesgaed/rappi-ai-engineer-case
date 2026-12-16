@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rappi Ops Center · Monterrey (M1–M3)</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --ink: #111827;
+    --muted: #525b6b;
+    --border: #dfe4ee;
+    --accent: #e03e1a;
+    --accent-soft: #fff2ee;
+    --ok: #15803d;
+    --warn: #b45309;
+    --crit: #b91c1c;
+    --pre: #1d4ed8;
+    --tg-bg: #e7ebf0;
+    --tg-msg: #ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13.5px;
+    line-height: 1.42;
+  }
+  header {
+    background: #111827;
+    color: #ffffff;
+    padding: 12px 22px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 3px solid var(--accent);
+  }
+  .brand h1 { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; }
+  .brand .sub { font-size: 11.5px; color: #9ca3af; }
+  .status-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pill {
+    background: #1f2937;
+    border: 1px solid #374151;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; display: inline-block; }
+  .dot.ok { background: #22c55e; }
+  .dot.warn { background: #f59e0b; }
+  .btn-mini {
+    background: #374151;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .btn-mini:hover { background: #4b5563; }
+
+  nav.tabs {
+    background: #ffffff;
+    border-bottom: 1px solid var(--border);
+    padding: 0 22px;
+    display: flex;
+    gap: 4px;
+  }
+  .tab-btn {
+    background: none;
+    border: none;
+    border-bottom: 2.5px solid transparent;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  main { max-width: 1480px; margin: 14px auto; padding: 0 18px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .grid-op {
+    display: grid;
+    grid-template-columns: 310px 1.25fr 1fr;
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 1150px) {
+    .grid-op { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 13px 15px;
+    box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+  }
+  .card h2 {
+    font-size: 13.5px;
+    font-weight: 800;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
+  select, input[type="text"], input[type="number"] {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    font-size: 12.5px;
+    background: #ffffff;
+  }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 0;
+    font-size: 12.5px;
+  }
+  .btn-primary {
+    width: 100%;
+    background: var(--accent);
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-top: 6px;
+  }
+  .btn-primary:hover { background: #c93412; }
+  .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+  .btn-sec {
+    background: #eef2f7;
+    color: var(--ink);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-sec:hover { background: #e2e8f0; }
+
+  .map-wrap { position: relative; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  svg#mapa-mty { width: 100%; height: auto; display: block; }
+  .zona-poly {
+    stroke: #334155;
+    stroke-width: 1.2;
+    cursor: pointer;
+    transition: opacity 0.15s, stroke-width 0.15s;
+  }
+  .zona-poly:hover { opacity: 0.85; stroke-width: 2.4; stroke: #111827; }
+  .zona-label { font-size: 9px; font-weight: 700; fill: #0f172a; pointer-events: none; text-anchor: middle; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .swatch { width: 11px; height: 11px; border-radius: 2px; border: 1px solid #64748b; display: inline-block; }
+
+  .zona-detail {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .alert-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 360px; overflow-y: auto; }
+  .alert-item {
+    border-left: 4px solid #64748b;
+    background: #f8fafc;
+    border-radius: 4px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .alert-item.CRÍTICO { border-left-color: #dc2626; background: #fef2f2; }
+  .alert-item.ALTO { border-left-color: #ea580c; background: #fff7ed; }
+  .alert-item.MEDIO { border-left-color: #d97706; background: #fffbeb; }
+  .alert-item.PRE { border-left-color: #2563eb; background: #eff6ff; }
+
+  .tg-feed {
+    background: var(--tg-bg);
+    border-radius: 8px;
+    padding: 10px;
+    min-height: 460px;
+    max-height: 680px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tg-bubble {
+    background: var(--tg-msg);
+    border-radius: 8px;
+    padding: 9px 11px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .tg-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 5px;
+    font-size: 10.5px;
+  }
+  .badge {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 700;
+    background: #eef2f7;
+    color: #334155;
+  }
+  .badge.ok { background: #dcfce7; color: #166534; }
+  .badge.llm { background: #ede9fe; color: #5b21b6; }
+  .badge.tg { background: #dbeafe; color: #1e40af; }
+  .tg-text { white-space: pre-wrap; font-size: 12.5px; line-height: 1.4; color: #111827; }
+
+  .banner-msg {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 5px;
+    font-size: 12px;
+    display: none;
+  }
+  .banner-msg.show { display: block; }
+  .banner-msg.ok { background: #dcfce7; color: #166534; }
+  .banner-msg.err { background: #fee2e2; color: #991b1b; }
+
+  .ciclo-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+  @media (max-width: 980px) { .ciclo-grid { grid-template-columns: 1fr; } }
+  .stage-card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+    background: #f8fafc;
+  }
+  .fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+  .fig-card img { width: 100%; border-radius: 4px; border: 1px solid var(--border); margin-top: 6px; }
+  .muted { color: var(--muted); font-size: 11.5px; }
+  .custom-rows { max-height: 180px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; padding: 6px; background: #f8fafc; }
+  .custom-row { display: grid; grid-template-columns: 1fr 56px 56px 56px; gap: 4px; align-items: center; margin-bottom: 4px; font-size: 11.5px; }
+  .custom-row input { padding: 3px 5px; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Rappi Ops Center · Monterrey (M1 → M2 → M3)</h1>
+    <div class="sub">Pronóstico climático, motor de elasticidad histórica y agente de alertas Telegram</div>
+  </div>
+  <div class="status-bar">
+    <div class="pill"><span class="dot ok"></span> Open-Meteo</div>
+    <div class="pill">
+      <span id="dot-llm" class="dot warn"></span>
+      <span id="txt-llm">LLM: cargando...</span>
+      <button class="btn-mini" onclick="verificarLLM()">Probar LLM</button>
+    </div>
+    <div class="pill">
+      <span id="dot-tg" class="dot warn"></span>
+      <span id="txt-tg">Telegram: cargando...</span>
+      <button class="btn-mini" onclick="verificarTelegram()">Verificar Bot</button>
+    </div>
+    <div class="pill">
+      <span id="txt-mem">Memoria: 0 zonas</span>
+      <button class="btn-mini" onclick="limpiarMemoria()">Limpiar</button>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" onclick="cambiarTab('op', this)">1. Operación &amp; Simulador</button>
+  <button class="tab-btn" onclick="cambiarTab('ciclo', this)">2. Ciclo 5 Etapas &amp; Resumen Diario</button>
+  <button class="tab-btn" onclick="cambiarTab('m1', this)">3. Diagnóstico Módulo 1 (P1–P5)</button>
+</nav>
+
+<main>
+  <!-- PESTAÑA 1 -->
+  <section id="tab-op" class="tab-panel active">
+    <div class="grid-op">
+      <!-- Controles -->
+      <div class="card">
+        <h2>Control de Ejecución</h2>
+        <div class="field">
+          <label for="fuente-select">Fuente de pronóstico</label>
+          <select id="fuente-select" onchange="actualizarPanelFuente()">
+            <option value="escenario">Escenario predefinido (simulación)</option>
+            <option value="vivo">Clima en vivo (Open-Meteo)</option>
+            <option value="historico">Tormenta histórica (marzo 2024)</option>
+            <option value="personalizado">Laboratorio manual (mm/hr por zona)</option>
+          </select>
+        </div>
+
+        <div id="box-escenario" class="field">
+          <label for="escenario-select">Escenario operativo</label>
+          <select id="escenario-select"></select>
+          <div id="escenario-desc" class="muted" style="margin-top:4px;"></div>
+        </div>
+
+        <div id="box-historico" class="field" style="display:none;">
+          <label for="historico-select">Fecha histórica (dataset Monterrey)</label>
+          <select id="historico-select"></select>
+        </div>
+
+        <div id="box-personalizado" style="display:none;">
+          <div class="field">
+            <label for="hora-ref-input">Hora de referencia simulada</label>
+            <input id="hora-ref-input" type="text" value="2026-12-15 11:00">
+          </div>
+          <div class="field">
+            <label>Lluvia por zona (t+1, t+2, t+3 en mm/hr)</label>
+            <div id="custom-rows" class="custom-rows"></div>
+          </div>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;">
+        <div class="switch-row">
+          <span>Usar LLM (local / cloud)</span>
+          <input id="chk-llm" type="checkbox" checked>
+        </div>
+        <div class="switch-row">
+          <span>Memoria anti-duplicados (3h)</span>
+          <input id="chk-mem" type="checkbox" checked>
+        </div>
+        <div class="switch-row">
+          <span><strong>Enviar REAL a Telegram</strong></span>
+          <input id="chk-tg" type="checkbox">
+        </div>
+
+        <button id="btn-ejecutar" class="btn-primary" onclick="ejecutarPipeline()">Ejecutar Pipeline (M2 → M3)</button>
+        <div id="op-banner" class="banner-msg"></div>
+      </div>
+
+      <!-- Mapa y Motor M2 -->
+      <div class="card">
+        <h2>
+          <span>Mapa Operacional (14 Zonas WKT)</span>
+          <span id="badge-motor-resumen" class="muted">Listo</span>
+        </h2>
+        <div class="map-wrap">
+          <svg id="mapa-mty" viewBox="0 0 760 560"></svg>
+        </div>
+        <div class="legend">
+          <span><i class="swatch" style="background:#ef4444;"></i> Crítico</span>
+          <span><i class="swatch" style="background:#f97316;"></i> Alto</span>
+          <span><i class="swatch" style="background:#facc15;"></i> Medio</span>
+          <span><i class="swatch" style="background:#60a5fa;"></i> Pre-alerta 3h</span>
+          <span><i class="swatch" style="background:#bbf7d0;"></i> Sin alerta</span>
+        </div>
+        <div id="zona-detail" class="zona-detail">Haz clic en cualquier zona del mapa para ver su sensibilidad histórica y proyección.</div>
+
+        <h2 style="margin-top:12px;">Salida Motor de Decisión (Módulo 2 · formato 2c)</h2>
+        <div id="motor-alerts" class="alert-list">
+          <div class="muted">Ejecuta el pipeline para ver el cálculo de ratio proyectado y ajuste "de X a Y MXN".</div>
+        </div>
+      </div>
+
+      <!-- Feed Telegram M3 -->
+      <div class="card">
+        <h2>
+          <span>Agente AI · Canal Telegram (Módulo 3)</span>
+          <span id="badge-costo" class="muted">$0.000000 USD</span>
+        </h2>
+        <div id="tg-feed" class="tg-feed">
+          <div class="muted">Aquí aparecerán los mensajes redactados (10s de lectura) validados por el guardrail numérico.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 2 -->
+  <section id="tab-ciclo" class="tab-panel">
+    <div class="ciclo-grid">
+      <div class="card">
+        <h2>Simulador de Ciclo Operacional Completo (5 Etapas)</h2>
+        <p class="muted" style="margin-bottom:10px;">
+          Demuestra de corrido: (1) Pre-alerta a 3h sin gasto → (2) Escalamiento a pico + consolidación anti-fatiga → (3) Bloqueo anti-spam por memoria 3h → (4) Escalamiento selectivo por intensificación → (5) Resumen diario.
+        </p>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+          <label style="font-size:12px;"><input id="ciclo-llm" type="checkbox"> Usar LLM</label>
+          <label style="font-size:12px;"><input id="ciclo-tg" type="checkbox"> Enviar REAL a Telegram</label>
+          <button class="btn-primary" style="width:auto;margin-top:0;" onclick="ejecutarCiclo()">Simular Ciclo de 5 Etapas</button>
+        </div>
+        <div id="ciclo-out"></div>
+      </div>
+
+      <div class="card">
+        <h2>Resumen Diario Automático (Bonus)</h2>
+        <div class="field">
+          <label for="resumen-fecha">Fecha (histórico marzo 2024 o fecha de logs)</label>
+          <input id="resumen-fecha" type="text" value="2024-03-08">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+          <label style="font-size:12px;"><input id="resumen-tg" type="checkbox"> Enviar a Telegram</label>
+          <button class="btn-sec" onclick="generarResumenDiario()">Generar Resumen Diario</button>
+        </div>
+        <div id="resumen-out" class="tg-bubble" style="display:none;"><div id="resumen-txt" class="tg-text"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 3 -->
+  <section id="tab-m1" class="tab-panel">
+    <div class="card">
+      <h2>Evidencia Analítica del Módulo 1 (P1–P5)</h2>
+      <p class="muted" style="margin-bottom:10px;">
+        Estas 6 gráficas sustentan las tablas puente de <code>modulo1_diagnostico/data/insights/</code> que parametrizan en tiempo real el Motor de Alertas.
+      </p>
+      <div id="fig-grid" class="fig-grid"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const STATE = {
+  zonas: [],
+  escenarios: [],
+  mapaZonas: {},
+  zonaSeleccionada: null,
+};
+
+function colorZona(nombre) {
+  const info = STATE.mapaZonas[nombre];
+  if (!info) return "#bbf7d0";
+  if (info.tipo_alerta === "PRE_ALERTA_MONITOREO") return "#60a5fa";
+  if (info.riesgo === "CRÍTICO") return "#ef4444";
+  if (info.riesgo === "ALTO") return "#f97316";
+  if (info.riesgo === "MEDIO") return "#facc15";
+  return "#bbf7d0";
+}
+
+function renderMapa() {
+  const svg = document.getElementById("mapa-mty");
+  svg.innerHTML = "";
+  for (const z of STATE.zonas) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", z.svg_path);
+    path.setAttribute("class", "zona-poly");
+    path.setAttribute("fill", colorZona(z.zone));
+    path.addEventListener("click", () => mostrarDetalleZona(z.zone));
+    svg.appendChild(path);
+
+    const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    lbl.setAttribute("x", z.cx);
+    lbl.setAttribute("y", z.cy);
+    lbl.setAttribute("class", "zona-label");
+    lbl.textContent = z.zone.replace("MTY_", "");
+    svg.appendChild(lbl);
+  }
+}
+
+function mostrarDetalleZona(nombre) {
+  STATE.zonaSeleccionada = nombre;
+  const z = STATE.zonas.find(x => x.zone === nombre);
+  if (!z) return;
+  const al = STATE.mapaZonas[nombre];
+  const el = document.getElementById("zona-detail");
+  const extra = al
+    ? `<br><strong>Proyección actual:</strong> ${al.precipitacion_mm} mm/hr · Riesgo <strong>${al.riesgo}</strong> (ratio ~${al.ratio_proyectado}) · Pago ${al.earnings_actual_mxn} → <strong>${al.earnings_recomendado_mxn} MXN</strong>`
+    : "<br><span class='muted'>Sin alerta activa en la corrida actual.</span>";
+  el.innerHTML = `<strong>${z.zone}</strong> · Sensibilidad <strong>${z.nivel_sensibilidad}</strong> (Δ ratio histórico +${z.d_ratio}, ${z.pct_saturadas_lluvia}% sat. en lluvia)<br><span class="muted">${z.description}</span>${extra}`;
+}
+
+function actualizarEstadoUI(est) {
+  const c = est.configuracion;
+  const m = est.memoria;
+  document.getElementById("dot-llm").className = "dot " + (c.llm_configurado ? "ok" : "warn");
+  document.getElementById("txt-llm").textContent = c.llm_configurado
+    ? `LLM: ${c.llm_proveedor} (${c.llm_modelo})`
+    : "LLM: fallback determinista";
+  document.getElementById("dot-tg").className = "dot " + (c.telegram_configurado ? "ok" : "warn");
+  document.getElementById("txt-tg").textContent = c.telegram_configurado ? "Telegram: conectado" : "Telegram: dry-run";
+  document.getElementById("txt-mem").textContent = `Memoria: ${m.agente_zonas_activas.length} zonas`;
+}
+
+function mostrarBanner(texto, ok = true) {
+  const b = document.getElementById("op-banner");
+  b.textContent = texto;
+  b.className = "banner-msg show " + (ok ? "ok" : "err");
+}
+
+function cambiarTab(id, btn) {
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.getElementById("tab-" + id).classList.add("active");
+  btn.classList.add("active");
+}
+
+function actualizarPanelFuente() {
+  const f = document.getElementById("fuente-select").value;
+  document.getElementById("box-escenario").style.display = f === "escenario" ? "block" : "none";
+  document.getElementById("box-historico").style.display = f === "historico" ? "block" : "none";
+  document.getElementById("box-personalizado").style.display = f === "personalizado" ? "block" : "none";
+}
+
+function recogerLluviaPersonalizada() {
+  const mapa = {};
+  document.querySelectorAll(".custom-row").forEach(row => {
+    const z = row.dataset.zone;
+    const vals = {};
+    [1, 2, 3].forEach(h => {
+      const v = parseFloat(row.querySelector(`.in-h${h}`).value || "0");
+      if (v > 0) vals[h] = v;
+    });
+    if (Object.keys(vals).length > 0) mapa[z] = vals;
+  });
+  return mapa;
+}
+
+async function ejecutarPipeline() {
+  const btn = document.getElementById("btn-ejecutar");
+  btn.disabled = true;
+  mostrarBanner("Ejecutando Motor (M2) y Agente (M3)...", true);
+
+  const fuente = document.getElementById("fuente-select").value;
+  const payload = {
+    fuente,
+    escenario: document.getElementById("escenario-select").value,
+    fecha_historica: document.getElementById("historico-select").value,
+    hora_ref: document.getElementById("hora-ref-input").value,
+    lluvia_personalizada: fuente === "personalizado" ? recogerLluviaPersonalizada() : null,
+    usar_llm: document.getElementById("chk-llm").checked,
+    usar_memoria: document.getElementById("chk-mem").checked,
+    enviar_telegram: document.getElementById("chk-tg").checked,
+  };
+
+  try {
+    const r = await fetch("/api/ejecutar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!data.ok) {
+      mostrarBanner("Error: " + data.error, false);
+      return;
+    }
+
+    STATE.mapaZonas = data.mapa_zonas || {};
+    renderMapa();
+    if (STATE.zonaSeleccionada) mostrarDetalleZona(STATE.zonaSeleccionada);
+    actualizarEstadoUI(data.estado);
+
+    const m = data.motor;
+    const a = data.agente;
+    document.getElementById("badge-motor-resumen").textContent =
+      `${m.timestamp_referencia} · ${m.fuente_clima} · ${m.alertas_emitidas.length} alertas`;
+    document.getElementById("badge-costo").textContent = `Costo LLM: $${a.costo_total_usd.toFixed(6)} USD`;
+
+    const contM = document.getElementById("motor-alerts");
+    if (!m.alertas_emitidas.length) {
+      contM.innerHTML = `<div class="muted">Sin alertas en las próximas 3 horas (lluvia máx ${m.resumen_ciudad.lluvia_max_3h_mm} mm/hr).</div>`;
+    } else {
+      contM.innerHTML = m.alertas_emitidas.map(al => {
+        const cls = al.tipo_alerta === "PRE_ALERTA_MONITOREO" ? "PRE" : al.riesgo;
+        return `<div class="alert-item ${cls}">
+          <strong>Zona: ${al.zona}</strong> · Riesgo <strong>${al.riesgo}</strong> (ratio ~${al.ratio_proyectado.toFixed(1)})<br>
+          Precipitación: ${al.precipitacion_esperada_mm.toFixed(1)} mm/hr ${al.ventana_texto}<br>
+          Acción: <strong>${al.accion_recomendada}</strong><br>
+          <span class="muted">Secundarias: ${(al.zonas_secundarias || []).join(", ")}</span>
+        </div>`;
+      }).join("");
+    }
+
+    const feed = document.getElementById("tg-feed");
+    if (!a.notificaciones.length) {
+      const sup = (a.suprimidas_memoria || []).length;
+      feed.innerHTML = `<div class="muted">${sup ? `Todas las alertas (${sup}) fueron suprimidas por memoria anti-duplicados (3h).` : "Sin notificaciones para Telegram."}</div>`;
+    } else {
+      feed.innerHTML = a.notificaciones.map(n => `
+        <div class="tg-bubble">
+          <div class="tg-meta">
+            <span class="badge">${n.tipo_notificacion}</span>
+            <span class="badge llm">${n.llm.modo_redaccion} (${n.llm.modelo})</span>
+            <span class="badge ${n.validacion_ok ? "ok" : ""}">${n.validacion_ok ? "Guardrail OK" : "Guardrail fallback"}</span>
+            <span class="badge tg">${n.telegram.enviado ? "Enviado TG #" + n.telegram.message_id : n.telegram.modo_envio}</span>
+          </div>
+          <div class="tg-text">${n.mensaje.replace(/</g, "&lt;")}</div>
+        </div>
+      `).join("");
+    }
+    mostrarBanner(`Corrida completada: ${m.alertas_emitidas.length} alertas del motor, ${a.notificaciones.length} mensajes en Telegram.`, true);
+  } catch (err) {
+    mostrarBanner("Fallo de red: " + err, false);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function verificarLLM() {
+  const r = await fetch("/api/verificar-llm");
+  const d = await r.json();
+  mostrarBanner(d.ok ? `LLM OK (${d.proveedor} · ${d.modelo_configurado})` : `LLM no listo: ${d.sugerencia || d.detalle}`, d.ok);
+}
+
+async function verificarTelegram() {
+  const r = await fetch("/api/verificar-telegram");
+  const d = await r.json();
+  if (d.ok) {
+    const chats = (d.chats_detectados || []).map(c => `${c.nombre} (${c.chat_id})`).join(", ");
+    mostrarBanner(`Bot @${d.bot_username} conectado. Chats: ${chats || "envía un mensaje al bot primero"}`, true);
+  } else {
+    mostrarBanner("Telegram: " + (d.error || "no configurado"), false);
+  }
+}
+
+async function limpiarMemoria() {
+  const r = await fetch("/api/limpiar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const d = await r.json();
+  actualizarEstadoUI(d.estado);
+  mostrarBanner("Memoria anti-duplicados reiniciada.", true);
+}
+
+async function ejecutarCiclo() {
+  const out = document.getElementById("ciclo-out");
+  out.innerHTML = "<div class='muted'>Simulando 5 etapas...</div>";
+  const r = await fetch("/api/ciclo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      usar_llm: document.getElementById("ciclo-llm").checked,
+      enviar_telegram: document.getElementById("ciclo-tg").checked,
+    }),
+  });
+  const d = await r.json();
+  if (!d.ok) { out.innerHTML = `<div class='banner-msg show err'>${d.error}</div>`; return; }
+  out.innerHTML = d.ciclo.etapas.map(e => `
+    <div class="stage-card">
+      <strong>[${e.timestamp}] ${e.etapa}</strong> · envíos: <strong>${e.notificaciones_enviadas}</strong>
+      ${e.suprimidas_memoria.length ? `· suprimidas por memoria: <strong>${e.suprimidas_memoria.length}</strong>` : ""}
+      <div class="muted" style="margin-top:4px;white-space:pre-wrap;">${e.resumen_texto ? e.resumen_texto : e.resultado.notificaciones.map(n => n.mensaje.split("\n")[0]).join("\n") || "Sin envíos (bloqueo anti-spam activo)"}</div>
+    </div>
+  `).join("");
+}
+
+async function generarResumenDiario() {
+  const fecha = document.getElementById("resumen-fecha").value;
+  const r = await fetch("/api/resumen-diario", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fecha, enviar_telegram: document.getElementById("resumen-tg").checked }),
+  });
+  const d = await r.json();
+  const box = document.getElementById("resumen-out");
+  const txt = document.getElementById("resumen-txt");
+  box.style.display = "block";
+  txt.textContent = d.ok ? `[Origen: ${d.origen} | ${d.telegram.modo_envio}]\n${d.texto}` : `Error: ${d.error}`;
+}
+
+async function inicializar() {
+  const r = await fetch("/api/init");
+  const d = await r.json();
+  STATE.zonas = d.zonas_svg;
+  STATE.escenarios = d.escenarios;
+  actualizarEstadoUI(d.estado);
+  renderMapa();
+
+  const escSel = document.getElementById("escenario-select");
+  escSel.innerHTML = d.escenarios.map(e => `<option value="${e.id}">${e.id} (${e.hora_ref})</option>`).join("");
+  escSel.addEventListener("change", () => {
+    const item = STATE.escenarios.find(x => x.id === escSel.value);
+    document.getElementById("escenario-desc").textContent = item ? item.descripcion : "";
+  });
+  document.getElementById("escenario-desc").textContent = d.escenarios[0].descripcion;
+
+  const histSel = document.getElementById("historico-select");
+  histSel.innerHTML = d.fechas_historicas.map(f => `<option value="${f.fecha}">${f.etiqueta}</option>`).join("");
+
+  const customRows = document.getElementById("custom-rows");
+  customRows.innerHTML = d.zonas_svg.map(z => {
+    const def = z.zone === "Santiago" ? [5.4, 7.2, 6.1] : (z.zone === "Centro" ? [0, 2.5, 5.0] : [0, 0, 0]);
+    return `<div class="custom-row" data-zone="${z.zone}">
+      <span>${z.zone}</span>
+      <input class="in-h1" type="number" step="0.5" min="0" value="${def[0]}">
+      <input class="in-h2" type="number" step="0.5" min="0" value="${def[1]}">
+      <input class="in-h3" type="number" step="0.5" min="0" value="${def[2]}">
+    </div>`;
+  }).join("");
+
+  document.getElementById("fig-grid").innerHTML = d.figuras.map(f => `
+    <div class="card fig-card">
+      <strong>${f.titulo}</strong>
+      <img src="/figuras/${f.archivo}" alt="${f.titulo}">
+    </div>
+  `).join("");
+}
+
+inicializar();
+</script>
+</body>
+</html>

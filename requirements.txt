@@ -10,4 +10,4 @@ ipykernel==7.4.0
 nbconvert==7.18.0
 pytest==9.2.0
 
-# Módulo 2 y 3: se agregan al implementarlos (cliente HTTP del clima, SDK del LLM, Telegram)
+# Módulos 2, 3 e interfaz visual web: usan librería estándar (urllib.request, http.server) sin dependencias externas adicionales.

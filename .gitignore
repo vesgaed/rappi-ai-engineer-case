@@ -16,3 +16,5 @@ Thumbs.db
 
 # Logs de ejecución del motor/agente
 logs/
+**/estado_alertas.json
+**/memoria_agente.json

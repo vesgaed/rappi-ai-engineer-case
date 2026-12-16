@@ -39,7 +39,7 @@ def agregar_base_seca(df, claves=CLAVES_BASE, columnas=("orders", "connected_rt"
     """Agrega columnas <col>_base = promedio en horas SIN lluvia con las mismas claves.
 
     Es la línea base contra la que se mide el efecto de la lluvia: controla la hora del día,
-    la zona y el tipo de día (la lluvia cae sobre todo en horas pico, ver gap C2).
+    la zona y el tipo de día (la lluvia cae sobre todo en horas pico; comparar sin controlar la hora exagera su efecto).
     """
     columnas = list(columnas)
     base = (

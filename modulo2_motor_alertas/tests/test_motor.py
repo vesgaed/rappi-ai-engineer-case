@@ -1,0 +1,232 @@
+"""Tests unitarios y de integración offline para el Módulo 2 (Motor de Alertas)."""
+
+from __future__ import annotations
+
+import re
+import sys
+import urllib.error
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+MODULO2_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(MODULO2_DIR))
+sys.path.insert(0, str(MODULO2_DIR / "src"))
+
+import clima  # noqa: E402
+import deduplicacion  # noqa: E402
+import motor  # noqa: E402
+import reglas  # noqa: E402
+
+
+def _construir_pronostico_base(momento_ref: str, lluvia_por_zona_offset: dict[str, dict[int, float]]) -> pd.DataFrame:
+    catalogo = clima.cargar_centroides()
+    ref_ts = pd.Timestamp(momento_ref).floor("h")
+    filas = []
+    for row in catalogo.itertuples():
+        for offset in (1, 2, 3):
+            ts = ref_ts + pd.Timedelta(hours=offset)
+            mm = float(lluvia_por_zona_offset.get(row.zone, {}).get(offset, 0.0))
+            filas.append({
+                "zone": row.zone,
+                "timestamp": ts,
+                "date": ts.strftime("%Y-%m-%d"),
+                "hour": int(ts.hour),
+                "day_type": "Fin de semana" if ts.day_of_week >= 5 else "Semana laboral",
+                "precipitation_mm": mm,
+                "lat_consulta": row.latitude_center,
+                "lon_consulta": row.longitude_center,
+                "lat_api": row.latitude_center,
+                "lon_api": row.longitude_center,
+                "metodo_mapeo": "dentro",
+                "distancia_grilla_km": 0.0,
+                "fuente": "test",
+            })
+    return pd.DataFrame(filas)
+
+
+def test_mapeo_14_centroides_wkt_y_offset_grilla():
+    catalogo = clima.cargar_centroides()
+
+    def fake_http_get(url: str, timeout: float = 10.0):
+        # Simula respuesta batch de Open-Meteo con desplazamiento de grilla (~0.05 grados)
+        return [
+            {
+                "latitude": float(r.latitude_center) + 0.04,
+                "longitude": float(r.longitude_center) - 0.03,
+                "hourly": {
+                    "time": ["2026-12-15T15:00", "2026-12-15T16:00"],
+                    "precipitation": [0.0, 2.5 if r.zone == "Santiago" else 0.0],
+                },
+            }
+            for r in catalogo.itertuples()
+        ]
+
+    df, _ = clima.obtener_pronostico_open_meteo(catalogo=catalogo, http_get=fake_http_get)
+    assert df["zone"].nunique() == 14
+    assert len(df) == 28
+    assert (df["distancia_grilla_km"] > 0).all()
+    assert set(df["metodo_mapeo"].unique()) == {"dentro", "cercana"}
+
+
+def test_error_api_reintenta_y_falla_limpio(monkeypatch):
+    llamadas = {"n": 0}
+    monkeypatch.setattr(clima.time, "sleep", lambda *_: None)
+
+    def failing_http_get(url: str, timeout: float = 10.0):
+        llamadas["n"] += 1
+        raise urllib.error.URLError("timeout de red simulado")
+
+    with pytest.raises(clima.ErrorClimaAPI, match="tras 3 intentos"):
+        clima.obtener_pronostico_open_meteo(http_get=failing_http_get)
+    assert llamadas["n"] == 3
+
+
+def test_umbrales_diferenciados_fuera_de_pico():
+    momento_ref = "2026-12-15 15:00"
+    df = _construir_pronostico_base(
+        momento_ref,
+        {
+            "Santiago": {1: 2.5},  # Crítica: dispara desde 0.5 mm/h incluso fuera de pico
+            "Centro": {1: 2.5},    # Normal: umbral fuera de pico es 5.0 mm/h (no debe disparar)
+        },
+    )
+    alertas = reglas.evaluar_pronostico(df, pd.Timestamp(momento_ref))
+    zonas = [a["zona"] for a in alertas]
+    assert "Santiago" in zonas
+    assert "Centro" not in zonas
+
+
+def test_filtro_madrugada_evita_trampa_3am():
+    momento_ref = "2026-12-15 02:00"
+    catalogo = clima.cargar_centroides()
+    lluvia = {z: {1: 8.0, 2: 8.0} for z in catalogo["zone"]}
+    df = _construir_pronostico_base(momento_ref, lluvia)
+    alertas = reglas.evaluar_pronostico(df, pd.Timestamp(momento_ref))
+    assert alertas == []
+
+
+def test_calculo_exacto_earnings_x_a_y():
+    momento_ref = "2026-12-15 15:00"
+    df = _construir_pronostico_base(momento_ref, {"Santiago": {1: 7.2}})
+    alertas = reglas.evaluar_pronostico(df, pd.Timestamp(momento_ref))
+    assert len(alertas) == 1
+    alerta = alertas[0]
+    assert alerta["zona"] == "Santiago"
+    assert alerta["riesgo"] == "ALTO"
+    assert alerta["ratio_proyectado"] == pytest.approx(1.93, abs=0.05)
+    assert alerta["earnings_actual_mxn"] == 55
+    assert alerta["earnings_recomendado_mxn"] == 64
+    assert alerta["zonas_secundarias"] == ["Carretera Nacional", "Santa Catarina"]
+
+
+def test_horizonte_3h_genera_pre_alerta_sin_gasto_inmediato():
+    momento_ref = "2026-12-15 15:00"
+    df = _construir_pronostico_base(
+        momento_ref,
+        {
+            "Santiago": {1: 6.0},  # t+1 -> ACCION_INMEDIATA
+            "Centro": {3: 6.0},    # solo en t+3 (18:00, fuera de pico) -> PRE_ALERTA_MONITOREO
+        },
+    )
+    # A las 18:00 en Centro con >5 mm/h: verificamos si dispara en t+3 (18:00 tiene ratio_base 0.85 -> con 5-8 mm sube)
+    # Usamos 19:00 como t+3 (momento_ref 16:00) para asegurar disparo claro en hora pico
+    momento_ref_pico = "2026-12-15 16:00"
+    df = _construir_pronostico_base(
+        momento_ref_pico,
+        {
+            "Santiago": {1: 6.0},  # 17:00 (+1h) -> ACCION_INMEDIATA
+            "Centro": {3: 6.0},    # 19:00 (+3h) -> PRE_ALERTA_MONITOREO
+        },
+    )
+    alertas = {a["zona"]: a for a in reglas.evaluar_pronostico(df, pd.Timestamp(momento_ref_pico))}
+    assert alertas["Santiago"]["tipo_alerta"] == "ACCION_INMEDIATA"
+    assert alertas["Centro"]["tipo_alerta"] == "PRE_ALERTA_MONITOREO"
+    assert "pre-alerta (3h)" in alertas["Centro"]["accion_recomendada"]
+
+
+def test_deduplicacion_suprime_repetida_y_permite_escalamiento(tmp_path):
+    ruta_estado = tmp_path / "estado_alertas.json"
+    ruta_log = tmp_path / "motor.jsonl"
+    t0 = pd.Timestamp("2026-12-15 15:00")
+
+    alerta_media = [{
+        "zona": "Centro",
+        "riesgo": "MEDIO",
+        "tipo_alerta": "ACCION_INMEDIATA",
+        "precipitacion_esperada_mm": 1.2,
+        "ratio_proyectado": 1.65,
+        "earnings_actual_mxn": 69,
+        "earnings_recomendado_mxn": 79,
+        "es_escalamiento": False,
+    }]
+    emitidas1, sup1 = deduplicacion.filtrar_y_registrar_alertas(
+        alerta_media, momento_ref=t0, ruta_estado=ruta_estado, ruta_log=ruta_log
+    )
+    assert len(emitidas1) == 1 and len(sup1) == 0
+
+    # 30 minutos después, misma severidad -> se suprime
+    emitidas2, sup2 = deduplicacion.filtrar_y_registrar_alertas(
+        alerta_media, momento_ref=t0 + pd.Timedelta(minutes=30), ruta_estado=ruta_estado, ruta_log=ruta_log
+    )
+    assert len(emitidas2) == 0 and len(sup2) == 1
+
+    # 60 minutos después, empeora a ALTO -> sí se emite como escalamiento
+    alerta_alta = [dict(alerta_media[0], riesgo="ALTO", ratio_proyectado=2.10, earnings_recomendado_mxn=89)]
+    emitidas3, sup3 = deduplicacion.filtrar_y_registrar_alertas(
+        alerta_alta, momento_ref=t0 + pd.Timedelta(minutes=60), ruta_estado=ruta_estado, ruta_log=ruta_log
+    )
+    assert len(emitidas3) == 1 and emitidas3[0]["es_escalamiento"] is True
+    assert len(sup3) == 0
+    assert len(ruta_log.read_text(encoding="utf-8").splitlines()) == 3
+
+
+def test_backtesting_tormenta_historica_8_marzo(tmp_path):
+    res = motor.ejecutar_motor(
+        fecha_historica="2024-03-08 11:00",
+        usar_dedup=False,
+        ruta_log=tmp_path / "backtest.jsonl",
+    )
+    assert res["total_zonas_evaluadas"] == 14
+    assert len(res["alertas_emitidas"]) == 14
+    assert res["alertas_emitidas"][0]["zona"] == "Santiago"
+    assert res["alertas_emitidas"][0]["riesgo"] == "CRÍTICO"
+
+
+def test_justificacion_umbrales_pdf_y_md_validos():
+    ruta_pdf = MODULO2_DIR / "justificacion_umbrales.pdf"
+    ruta_md = MODULO2_DIR / "justificacion_umbrales.md"
+    assert ruta_pdf.exists(), "Falta justificacion_umbrales.pdf"
+    assert ruta_md.exists(), "Falta justificacion_umbrales.md"
+
+    pdf_bytes = ruta_pdf.read_bytes()
+    assert pdf_bytes.startswith(b"%PDF-")
+    paginas = len(re.findall(rb"/Type\s*/Page\b", pdf_bytes))
+    assert paginas == 1, f"justificacion_umbrales.pdf debe medir 1 página exacta, tiene {paginas}"
+
+    md_txt = ruta_md.read_text(encoding="utf-8")
+    for seccion in ("2a", "2b.1", "2b.2", "2b.3", "2b.4", "2c"):
+        assert seccion in md_txt, f"Falta sección {seccion} en justificacion_umbrales.md"
+
+
+def test_escenarios_simulacion_y_lluvia_personalizada(tmp_path):
+    res_falsa = motor.ejecutar_motor(
+        modo="demo",
+        escenario="llovizna_falsa_alarma",
+        usar_dedup=False,
+        ruta_log=tmp_path / "falsa.jsonl",
+    )
+    assert res_falsa["alertas_emitidas"] == []
+
+    res_pico = motor.ejecutar_motor(
+        modo="demo",
+        escenario="tormenta_pico",
+        usar_dedup=False,
+        ruta_log=tmp_path / "pico.jsonl",
+    )
+    assert len(res_pico["alertas_emitidas"]) >= 4
+    assert any(a["riesgo"] == "CRÍTICO" for a in res_pico["alertas_emitidas"])
+
+    parsed = clima.parsear_lluvia_personalizada("Santiago=0,7.2,0", zonas_validas={"Santiago", "Centro"})
+    assert parsed == {"Santiago": {1: 0.0, 2: 7.2, 3: 0.0}}

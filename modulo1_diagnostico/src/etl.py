@@ -21,7 +21,10 @@ Problemas de origen que resuelve (verificados en los CSV):
   - Todo llega como texto: horas, conteos, fechas.
 """
 
+from datetime import datetime, timezone
 from functools import reduce
+import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -35,8 +38,23 @@ from zonas import asignar_zona
 
 # ------------------------------------------------------------------ Configuración
 RAIZ = Path(__file__).resolve().parents[1]
+REPO_ROOT = RAIZ.parent
 ORIGEN = RAIZ / "data" / "raw"
 DESTINO = RAIZ / "data" / "processed"
+RUTA_LOG_ETL = REPO_ROOT / "logs" / "etl_auditoria.jsonl"
+
+logger = logging.getLogger("rappi.modulo1.etl")
+
+
+class ErrorDatosETL(ValueError):
+    """Error de integridad o ausencia de datos en el pipeline ETL (hereda de ValueError)."""
+
+
+COLUMNAS_REQUERIDAS = {
+    "operaciones": {"COUNTRY", "DATE", "HOUR", "CITY", "ZONE", "CONNECTED_RT", "ORDERS", "EARNINGS", "PRECIPITATION_MM"},
+    "zonas": {"ZONE", "LATITUDE_CENTER", "LONGITUDE_CENTER", "DESCRIPTION"},
+    "poligonos": {"ZONE_ID", "ZONE_NAME", "GEOMETRY_WKT"},
+}
 
 FUENTES = {
     "operaciones": "rappi_delivery_case_data.xlsx - RAW_DATA.csv",
@@ -77,10 +95,20 @@ REGIMENES = (
 # ------------------------------------------------------------------ 1. Extraer
 def leer_fuentes(origen=ORIGEN):
     """Lee los 3 CSV originales como texto (sin interpretar tipos ni decimales)."""
-    return {
-        nombre: pd.read_csv(origen / archivo, dtype=str, keep_default_na=False)
-        for nombre, archivo in FUENTES.items()
-    }
+    origen = Path(origen)
+    tablas = {}
+    for nombre, archivo in FUENTES.items():
+        ruta = origen / archivo
+        if not ruta.exists():
+            raise ErrorDatosETL(f"Falta el archivo fuente requerido: {ruta}")
+        df = pd.read_csv(ruta, dtype=str, keep_default_na=False)
+        if df.empty:
+            raise ErrorDatosETL(f"El archivo fuente está vacío: {ruta}")
+        faltantes = COLUMNAS_REQUERIDAS[nombre] - set(df.columns)
+        if faltantes:
+            raise ErrorDatosETL(f"Faltan columnas esperadas en {ruta.name}: {sorted(faltantes)}")
+        tablas[nombre] = df
+    return tablas
 
 
 # ------------------------------------------------------------------ 2. Normalizar (funciones genéricas)
@@ -191,7 +219,7 @@ def exigir(auditoria):
     if resultado["Filas totales"] != resultado["Filas esperadas (días x 24 h x zonas)"]:
         fallidos.append("Filas totales != filas esperadas")
     if fallidos:
-        raise ValueError(f"Los datos no pasan la validación: {fallidos}")
+        raise ErrorDatosETL(f"Los datos no pasan la validación: {fallidos}")
     return auditoria
 
 
@@ -277,7 +305,7 @@ def validar_centroides(catalogo, poligonos):
         correcto=lambda d: d["zona_asignada"] == d["zone"],
     ).drop(columns=["asignacion", "latitude_center", "longitude_center"])
     if not resultado["correcto"].all():
-        raise ValueError(f"Centroides mal asignados:\n{resultado[~resultado['correcto']]}")
+        raise ErrorDatosETL(f"Centroides mal asignados:\n{resultado[~resultado['correcto']]}")
     return resultado
 
 
@@ -352,11 +380,25 @@ def guardar(tablas, destino=DESTINO):
     )
 
 
+def registrar_auditoria_etl(auditoria, resumen, ruta_log=RUTA_LOG_ETL):
+    """Registra una línea JSONL auditable de la corrida ETL (efecto secundario aislado)."""
+    ruta_log = Path(ruta_log)
+    ruta_log.parent.mkdir(parents=True, exist_ok=True)
+    registro = {
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "auditoria": dict(zip(auditoria["control"], auditoria["resultado"])),
+        "salidas": resumen.to_dict(orient="records"),
+    }
+    with ruta_log.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(registro, ensure_ascii=False) + "\n")
+
+
 # ------------------------------------------------------------------ Pipeline
-def run_etl(origen=ORIGEN, destino=DESTINO):
+def run_etl(origen=ORIGEN, destino=DESTINO, ruta_log=RUTA_LOG_ETL):
     """Ejecuta el ETL completo. Devuelve (operaciones, catalogo, poligonos, resumen)."""
+    logger.info("Iniciando ETL desde %s", origen)
     tablas = normalizar(leer_fuentes(origen))
-    exigir(auditar(tablas))
+    auditoria = exigir(auditar(tablas))
     catalogo, poligonos = construir_catalogo(tablas["zonas"], tablas["poligonos"])
     validar_centroides(catalogo, poligonos)
     operaciones = construir_operaciones(tablas["operaciones"], catalogo)
@@ -365,6 +407,8 @@ def run_etl(origen=ORIGEN, destino=DESTINO):
         "zones_catalog_enriched.csv": catalogo,
         "zone_polygons_clean.csv": poligonos,
     }, destino)
+    registrar_auditoria_etl(auditoria, resumen, ruta_log=ruta_log)
+    logger.info("ETL completado exitosamente en %s", destino)
     return operaciones, catalogo, poligonos, resumen
 
 
