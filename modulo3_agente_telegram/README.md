@@ -166,7 +166,7 @@ Otras opciones útiles:
   - El umbral de alerta es 1.5: menos alertas con la misma detección.
 - **Escalar a otras ciudades.** El motor recibe tablas por zona (base, sensibilidad, k) y polígonos; agregar una ciudad es agregar sus tablas. Una ciudad sin historia arranca con los valores de Monterrey y se calibra con sus propios eventos. La herramienta de demostración lo muestra con datos simulados de una "Ciudad B".
 
-Más detalle en `docs/revision_critica.md`.
+Más detalle en `docs/arquitectura_y_modelo_datos.md` §7.
 
 ## Archivos
 

@@ -39,8 +39,7 @@ rappi-case/
 │   ├── src/                          # clima.py, reglas.py, deduplicacion.py
 │   └── tests/                        # tests unitarios y backtesting del motor
 ├── docs/
-│   ├── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y Q&A
-│   └── revision_critica.md           # Revisión de abogado del diablo: objeciones y respuestas con evidencia
+│   └── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y preguntas de arquitectura del caso
 ├── modulo3_agente_telegram/          # Agente AI + integración Telegram
 │   ├── agente.py                     # Orquestador CLI end-to-end
 │   ├── src/                          # config, modelos_agente, prompts, llm, telegram_client, memoria_y_resumen
@@ -122,7 +121,7 @@ El ETL **se detiene** si falla un control crítico (duplicados, vacíos, negativ
 ## Limitaciones (declaradas)
 
 - **Datos sintéticos de un solo mes** (marzo 2024, 11 eventos de lluvia): los efectos por zona tienen intervalos amplios; los umbrales se recalibran con más meses.
-- **La lluvia histórica se modela como causa, pero el pago extra se confunde con ella:** las horas lluviosas suelen pagar más, por eso el efecto de la lluvia se estima sobre una base comparable (ver `docs/revision_critica.md`, C12).
+- **La lluvia histórica se modela como causa, pero el pago extra se confunde con ella:** las horas lluviosas suelen pagar más, por eso el efecto de la lluvia se estima sobre una base comparable (ver `modulo1_diagnostico/informe_hallazgos_completo.md`, sesgo declarado).
 - **El sistema no recibe datos en vivo de repartidores, pedidos ni de la tarifa vigente:** proyecta con el histórico por zona y hora más el pronóstico. En producción esas tres señales vendrían de la operación de Rappi.
 - **Saturación en seco:** 348 de las 513 horas saturadas son horas pico sin recargo y sin lluvia. El motor de lluvia no las cubre; es un hallazgo y una recomendación del Módulo 1.
 - **Polígonos de Santiago y Carretera Nacional** truncados en el origen y reconstruidos (forma aproximada).
