@@ -5,7 +5,7 @@ Flujo: pronóstico (Open-Meteo) -> motor (Módulo 2) -> memoria -> LLM + guardra
 Uso desde `repository/`:
     python modulo3_agente_telegram/agente.py --verificar-llm
     python modulo3_agente_telegram/agente.py --verificar-telegram
-    python modulo3_agente_telegram/agente.py --demo --dry-run          # vista previa, no envía
+    python modulo3_agente_telegram/agente.py --demo                    # vista previa, no envía
     python modulo3_agente_telegram/agente.py --demo --enviar           # tormenta simulada, envío real
     python modulo3_agente_telegram/agente.py --enviar --confirmar-sin-riesgo   # clima real ahora
     python modulo3_agente_telegram/agente.py --cada-min 15 --enviar    # monitoreo continuo
@@ -194,7 +194,7 @@ def main() -> int:
     p.add_argument("--resumen-diario", default=None, help="Resumen del día YYYY-MM-DD")
     p.add_argument("--verificar-telegram", action="store_true", help="Comprueba el token y lista chats")
     p.add_argument("--verificar-llm", action="store_true", help="Hace una llamada mínima al LLM")
-    p.add_argument("--dry-run", action="store_true", default=None, help="Muestra los mensajes sin enviarlos")
+    p.add_argument("--dry-run", action="store_true", default=None, help="Vista previa sin enviar (es lo predeterminado; se mantiene por claridad)")
     p.add_argument("--enviar", action="store_true", help="Envía a Telegram (falla si faltan credenciales)")
     p.add_argument("--sin-llm", action="store_true", help="Redacta solo con plantilla")
     p.add_argument("--sin-memoria", action="store_true", help="Ignora la memoria de envíos")
@@ -219,7 +219,7 @@ def main() -> int:
                   "tal como lo entrega @BotFather.", file=sys.stderr)
             return 1
 
-    dry_run = False if args.enviar else args.dry_run
+    dry_run = not args.enviar  # desde la CLI solo se envía a Telegram con --enviar; si no, vista previa
     if args.enviar and not cfg.tiene_telegram:
         print("ERROR: --enviar exige TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID en .env", file=sys.stderr)
         return 1
@@ -230,7 +230,7 @@ def main() -> int:
         except ValueError:
             texto = generar_resumen_desde_logs(args.resumen_diario)
         tg = enviar_mensaje_telegram(texto, cfg.telegram_bot_token, cfg.telegram_chat_id,
-                                     dry_run=(not cfg.tiene_telegram) if dry_run is None else dry_run)
+                                     dry_run=dry_run)
         print(f"[Resumen diario | telegram: {tg.modo_envio}]\n{texto}")
         return 0
 

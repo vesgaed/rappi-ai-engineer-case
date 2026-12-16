@@ -1,75 +1,72 @@
-# Resumen de Hallazgos e Impacto Operacional (Módulo 1)
+# Resumen de hallazgos (Módulo 1)
 
-**Rappi · Diagnóstico Operacional · Monterrey**
+**Rappi · Diagnóstico operacional · Monterrey, 1–30 de marzo de 2024**
 
-**Alcance:** 1–30 de marzo de 2024 · 14 zonas · 10,080 registros horarios · 95,158 pedidos · **Ratio** = Pedidos ÷ Repartidores (`< 0.5` sobre-oferta | `0.9–1.2` saludable | `> 1.8` saturación)
-
----
-
-## Indicadores clave del diagnóstico
-
-| Indicador | Impacto cuantificado |
+| Alcance | Ratio = pedidos ÷ repartidores |
 |---|---|
-| **13,657 pedidos (14.4%)** | Afectados en **513 horas saturadas** (5.1% del mes), dejando **11,003 pedidos en riesgo** sobre el límite saludable de 1.2. |
-| **96% de saturación** | Cuando llueve (≥ 0.5 mm/h) en hora pico sin bono: el ratio promedio salta de **1.05** (día seco) a **2.65**. |
-| **53,528 MXN en sobre-pagos** | **35,681 MXN** desperdiciados en 4 días secos tranquilos (+17,847 fuera de pico), frente a **4 tormentas sin bono**. |
+| 14 zonas · 10,080 horas-zona · 95,158 pedidos | `< 0.5` sobre-oferta · `0.9–1.2` sano · `> 1.8` saturación |
 
----
+| Indicador | Qué significa |
+|---|---|
+| **513 horas saturadas · 13,657 pedidos (14.4 %)** | 11,003 pedidos por encima de la capacidad sana (1.2) y 2,101 por encima de 1.8. |
+| **348 horas (68 %): pico seco sin recargo** | Con recargo de hora pico: 0 de 1,235 horas saturadas. |
+| **Lluvia en pico sin bono: 36 % → 96 % saturadas** | El ratio pasa de 1.74 a 2.65; la flota cae 18 % y los pedidos suben 20 %. |
 
-## P1 · ¿En qué horas y zonas hay saturación crítica?
+## P1 · ¿Cuándo y dónde hay saturación crítica?
 
-*Gráfico: mapa de calor zona × hora y barras de volumen*
+**Solo en almuerzo (12–14 h) y cena (19–21 h).**
+- **En seco:** el almuerzo satura el 21 % de sus horas y la cena el 11 %. Las diferencias entre zonas no son significativas (11–23 %, p ≈ 0.17): es un problema de toda la ciudad.
+- **Con lluvia:** el almuerzo sube a 69 % y la cena a 33 %. Lideran Carretera Nacional (68 %) y Santiago (58 %).
+- **Origen:** dos de cada tres horas saturadas son pico seco pagado a tarifa base.
 
-**Respuesta directa:** En días secos, únicamente en almuerzo (12:00–14:00) y cena (19:00–21:00); con lluvia, de corrido entre 12:00 y 22:00. En seco lideran San Nicolás (22%), Guadalupe (21%) y Mitras Centro (19%); con lluvia pasan a ser Carretera Nacional (68% en pico) y Santiago (58%).
+## P2 · ¿Qué variable externa deteriora el ratio?
 
-- **Impacto cuantificado:** 513 horas superan Ratio > 1.8 (13,657 pedidos, 11,003 en riesgo). En lluvia, la saturación en almuerzo salta de **21% a 69%** (ratio global 1.46 → 1.72) y en cena se triplica de **11% a 33%**.
+**La precipitación** (r = +0.41 con el aumento del ratio frente a la misma zona y hora en seco). Actúa en tijera: desde 0.5 mm/h los pedidos suben 13–27 % y los repartidores bajan 9–25 %.
+- **En pico,** cualquier lluvia satura.
+- **Fuera de pico,** solo satura en las zonas críticas desde ~2 mm/h.
+- **Corrección de rigor:** contra una base que mezcla tarifas, la flota parecía caer 37 %. A tarifa base cae 18 %.
 
-## P2 · ¿Qué variable externa deteriora el ratio y cómo actúa?
+## P3 · ¿Todas las zonas responden igual?
 
-*Gráfico: barras de cambio demanda/oferta y curva por intensidad*
+**No.**
+- **Santiago:** pierde 40 % de su flota (ratio 1.12 → 2.61, 78 % de sus horas saturadas).
+- **Carretera Nacional:** pierde 30 % (1.17 → 2.21, 65 %).
+- **Centro:** pierde 10 %.
+- **Santa Catarina y Apodaca Huinalá:** quedan en vigilancia; no se separan con significancia de las demás.
+- **Dónde está la diferencia:** los pedidos suben parecido en toda la ciudad; el 97 % de la diferencia entre zonas está en cuántos repartidores se desconectan.
+- **Por qué (hipótesis):** flota base chica (7 repartidores en pico, frente a 24 en Centro) o relieve y acceso solo por carretera. Con 14 zonas no se pueden separar.
 
-**Respuesta directa:** La precipitación (mm/h de lluvia), con correlación de **+0.50** frente al deterioro del ratio al comparar contra días secos equivalentes de la misma zona y hora.
+## P4 · ¿Está bien calibrado el earnings?
 
-- **Mecanismo ("efecto tijera") e impacto:** Desde **0.5 mm/h** (menos es llovizna marginal) suben los pedidos (**+13% a +27%**) mientras se desconectan repartidores (**-20% a -37%**). El ratio pasa de 1.05 a **1.67** (0.5–2 mm/h), **2.09** (5–8 mm/h) y **2.28** (> 8 mm/h), saturando el **96%** de horas pico sin bono frente a 7% fuera de pico.
+**No.**
+1. **Pago sin riesgo:** 3 mar 08–11 h, 7 mar 15–17 h, 14 mar 09–12 h y 22 mar 15–18 h. Se pagaron ~85.5 MXN con ratio 0.40–0.49: **36,111 MXN de prima** sin efecto útil.
+2. **Tormentas sin bono:** 5, 8, 25 y 28 mar, pagadas a ~56 MXN. Dejaron **147 horas saturadas** y 2,289 pedidos por encima de la capacidad sana.
+3. **Pico sin recargo, casi todos los días:** 977 horas, 348 saturadas. Ponerles el recargo (+18 MXN) costaría ~424 k MXN, el 7 % del gasto del mes.
 
-## P3 · ¿Todas las zonas responden igual a la lluvia? ¿Por qué?
+El calendario (quincena, fin de semana) no explica el desajuste.
 
-*Gráfico: ranking de deterioro (IC 90%) y oferta vs. demanda*
+## P5 · ¿Qué relación tiene el earnings con la saturación?
 
-**Respuesta directa:** No, no responden igual. Santiago y Carretera Nacional son críticas (más del doble de deterioro que el centro), seguidas por Santa Catarina y Apodaca Huinalá.
+**No es simple.**
+- **Relación real:** comparando la misma zona y hora, más pago significa más repartidores (r = +0.90) y menos ratio (r = −0.71). La correlación bruta (+0.10) engaña porque el pago sube cuando ya hay riesgo.
+- **Con lluvia:** cada MXN sobre la tarifa base suma **2.78 % de la flota** (IC 90 % por evento: 2.44–2.99 %).
+- **Sin memoria:** el efecto ocurre en la misma hora y desaparece al bajar el pago.
+- **Implicaciones:** el pago debe regir desde la hora de la lluvia, no antes. En pico con lluvia hacen falta más de 22 MXN extra; fuera de pico bastan 5–15 MXN.
 
-- **Por qué e impacto:** La demanda sube parejo (+16% a +27%), pero **la caída de repartidores explica el 96% de la brecha**: **Santiago** pierde **46% de su flota** (ratio 1.00 → **2.61**, 78% saturadas) y **Carretera Nacional** pierde **39%** (1.03 → **2.21**, 65% saturadas), vs. -21% en Centro (ratio 1.65). Se asocia a su baja flota base (4–8 RT), pendiente (~500 m) y acceso único carretero.
+## Rigor y límites
 
-## P4 · ¿Está bien calibrado el nivel de earnings en el mes?
+**Tres confusoras controladas:**
+- hora del día;
+- bonos en 3 de las 11 lluvias;
+- recargo de hora pico (base a tarifa base).
 
-*Gráfico: serie diaria por tipo de gasto y horas sin bono*
+Los intervalos remuestrean **eventos**, no horas.
 
-**Respuesta directa:** No, no está bien calibrado, y sí hay periodos claros de gasto ineficiente. No hay desajuste por quincena ni fin de semana; falla por bonos altos sin riesgo, omisiones en tormenta y montos fijos sin ajuste horario.
+**Límites:**
+- datos sintéticos de un mes;
+- 8 lluvias sin bono;
+- la lluvia es igual en las 14 zonas;
+- todo es observacional;
+- la explicación física de Santiago es una hipótesis.
 
-- **Días exactos e impacto:**
-  1. **Gasto ineficiente en seco:** **3 mar (08–11 h), 7 mar (15–17 h), 14 mar (09–12 h) y 22 mar (15–18 h)** pagaron ~85.5 MXN (normal ~54.5) sin lluvia ni pico, perdiendo **35,681 MXN de prima** (ratio 0.39–0.48), más 17,847 MXN excesivos fuera de pico (12, 15 y 20 mar).
-  2. **Sub-incentivo:** **5, 8, 25 y 28 mar** sin bono en tormenta (147 h saturadas, 2,390 pedidos en riesgo).
-  3. **Monto fijo:** 15 mar (11→12 h) quedó corto (0.93 → 1.59) y 12 mar (21→22 h) sobró (0.69).
-
-## P5 · ¿Qué relación tiene earnings con la saturación? ¿Es simple?
-
-*Gráfico: dispersión dosis-respuesta y tormentas con/sin bono*
-
-**Respuesta directa:** Subir el pago atrae repartidores y frena la saturación, pero NO es una relación simple: depende de la hora, el clima y la zona, y actúa sin memoria entre horas.
-
-- **Condiciones e impacto:** La correlación bruta (+0.10) engaña porque el pago sube cuando ya hay saturación; al comparar igual zona, hora y clima es **-0.71**. En lluvia, cada **+1 MXN** recupera **+2.83% de flota** (pagar 73–93 MXN bajó la saturación de 30%–88% a **0%–4%**), pero zonas críticas requieren ~100 MXN por su mayor fuga. Además, ±18 MXN mueve ±7.8 RT en esa misma hora y desaparece en la siguiente si baja el pago.
-
----
-
-## Rigor metodológico y límites
-
-- **Control horario:** comparación contra días secos de igual zona, hora y tipo de día.
-- **Control de bonos:** aislamiento de las 8 tormentas sin incentivo frente a las 3 con bono; intervalos al 90% por evento.
-- **Límites:** 30 días sintéticos con lluvia uniforme en las 14 zonas (11 lluvias); factores viales a validar con GPS.
-
-## Entregables (`modulo1_diagnostico/`) y conexión con Módulo 2
-
-- `01_proceso_etl.ipynb` y `src/etl.py`: limpian los 3 CSV originales (`data/raw/`), auditan calidad y reparan polígonos WKT hacia `data/processed/`.
-- `02_diagnostico_p1_p5.ipynb` y `src/metricas.py`: desarrollo estadístico reproducible de **P1–P5** con fórmulas compartidas.
-- `figuras/`, `resumen_hallazgos.pdf` / `resumen_hallazgos.md` e `informe_hallazgos_completo.pdf` / `informe_hallazgos_completo.md`: las 6 gráficas, esta síntesis de 1 página y el informe ilustrado (en versiones PDF y Markdown).
-- `data/insights/` y `src/zonas.py` (→ Módulo 2): 4 tablas históricas (base seca, efecto lluvia, sensibilidad y elasticidad de pago) + mapeo WKT que alimentan `modulo2_motor_alertas/`.
+**Al Módulo 2:** cuatro tablas en `data/insights/`: base, efecto de la lluvia, sensibilidad y respuesta al pago.

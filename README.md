@@ -5,8 +5,8 @@ Caso técnico AI Engineer: detectar con anticipación cuándo la lluvia va a des
 | Módulo | Peso | Qué resuelve | Estado |
 |---|---|---|---|
 | 1. Diagnóstico operacional | 25% | P1–P5 sobre 30 días de datos horarios de 14 zonas | 🟢 Completado (ETL + P1–P5 + resumen PDF + tablas puente) |
-| 2. Motor de alertas con API de clima | 35% | Forecast de lluvia → riesgo por zona → incentivo recomendado | 🟢 Completado (`motor.py` + Open-Meteo + justificación) |
-| 3. Agente AI + Telegram | 40% | LLM redacta la alerta y la envía a Telegram | 🟢 Completado (`agente.py` + multi-LLM + guardrail + Telegram) |
+| 2. Motor de alertas con API de clima | 35% | Forecast de lluvia → riesgo por zona → incentivo recomendado | 🟢 Completado (`motor.py` + Open-Meteo + backtest + justificación) |
+| 3. Agente AI + Telegram | 40% | LLM redacta la alerta y la envía a Telegram | 🟢 Completado (`agente.py` + Anthropic/Ollama + guardrail + memoria + Telegram) |
 
 ## Estructura
 
@@ -33,19 +33,18 @@ rappi-case/
 │   └── tests/                        # python -m pytest -q
 ├── modulo2_motor_alertas/            # Motor de decisión con Open-Meteo
 │   ├── motor.py                      # Script ejecutable + salida JSON para Módulo 3
+│   ├── backtest.py                   # Validación dejando un evento fuera + comparación con reglas simples
 │   ├── justificacion_umbrales.pdf    # Entregable ejecutivo de 1 página (PDF)
 │   ├── justificacion_umbrales.md     # Versión Markdown de la justificación de umbrales
 │   ├── src/                          # clima.py, reglas.py, deduplicacion.py
 │   └── tests/                        # tests unitarios y backtesting del motor
 ├── docs/
-│   └── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y Q&A
+│   ├── arquitectura_y_modelo_datos.md # Arquitectura funcional, ERD y Q&A
+│   └── revision_critica.md           # Revisión de abogado del diablo: objeciones y respuestas con evidencia
 ├── modulo3_agente_telegram/          # Agente AI + integración Telegram
 │   ├── agente.py                     # Orquestador CLI end-to-end
-│   ├── src/                          # config, modelos, prompts, llm, telegram_client, memoria_y_resumen
+│   ├── src/                          # config, modelos_agente, prompts, llm, telegram_client, memoria_y_resumen
 │   └── tests/                        # tests unitarios y flujo end-to-end offline
-├── simulador_operacion.py            # Consola de gestión y simulación operacional (estado, limpiar, escenario, ciclo)
-├── interfaz_web.py                   # Centro de control visual local (http.server + mapa WKT SVG)
-├── web/                              # Interfaz HTML/JS autocontenida
 ├── README.md                         # Instrucciones de reproducción
 ├── requirements.txt                  # dependencias
 └── .env.example                      # variables de entorno (placeholders)
@@ -75,25 +74,20 @@ python -m pytest -q
 # 5. Motor de alertas (Módulo 2)
 python modulo2_motor_alertas/motor.py                 # en vivo (Open-Meteo)
 python modulo2_motor_alertas/motor.py --demo          # escenario demostrativo
-python modulo2_motor_alertas/motor.py --escenario tormenta_pico --sin-dedup
-# 6. Agente AI + Telegram (Módulo 3)
-python modulo3_agente_telegram/agente.py --verificar-telegram             # valida bot y detecta chat_id
-python modulo3_agente_telegram/agente.py --demo --dry-run                 # vista previa sin enviar
-python modulo3_agente_telegram/agente.py --demo                           # envío real a Telegram (requiere .env)
-python modulo3_agente_telegram/agente.py --resumen-diario "2024-03-08" --dry-run
+python modulo2_motor_alertas/motor.py --escenario frente_sur   # salida 2c del caso
+python modulo2_motor_alertas/backtest.py                        # validación del modelo
 
-# 7. Consola de gestión y simulación operacional (M1-M3)
-python simulador_operacion.py estado
-python simulador_operacion.py limpiar
-python simulador_operacion.py escenario --escenario tormenta_pico --dry-run
-python simulador_operacion.py ciclo --dry-run --sin-llm
-
-# 8. Interfaz visual web (Centro de Control)
-python interfaz_web.py --abrir          # abre http://127.0.0.1:8050 en el navegador
+# 6. Agente AI + Telegram (Módulo 3). Sin --enviar solo muestra la vista previa.
+python modulo3_agente_telegram/agente.py --verificar-llm                  # llamada mínima al LLM
+python modulo3_agente_telegram/agente.py --verificar-telegram             # valida el bot y lista chat_id
+python modulo3_agente_telegram/agente.py --demo                           # vista previa sin enviar
+python modulo3_agente_telegram/agente.py --demo --enviar --limpiar-memoria  # envío real a Telegram
+python modulo3_agente_telegram/agente.py --enviar --confirmar-sin-riesgo    # clima real de ahora
+python modulo3_agente_telegram/agente.py --resumen-diario 2024-03-08      # bonus: real vs. proyectado
 ```
 
 ### Configurar el LLM (API de Anthropic) y Telegram
-1. Copia `.env.example` como `.env` (en `repository/`) y completa `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. El modelo por defecto es `claude-opus-5-5`; se cambia con `LLM_MODEL`.
+1. Copia `.env.example` como `.env` (en `repository/`) y completa `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. El modelo por defecto es `claude-opus-5-5`; se cambia con `LLM_MODEL` (recomendado: `claude-sonnet-5-5`). Alternativa local: `LLM_PROVIDER=ollama`.
 2. Verifica ambos servicios antes de la demo (la verificación del LLM hace una llamada mínima real):
    ```bash
    python modulo3_agente_telegram/agente.py --verificar-llm
@@ -126,13 +120,15 @@ El ETL **se detiene** si falla un control crítico (duplicados, vacíos, negativ
 ## Costo estimado de API
 
 - **Open-Meteo (Módulo 2) y Telegram Bot API (Módulo 3):** **$0.00 USD** (gratuitos para el volumen del caso).
-- **LLM (Módulo 3):** API de Anthropic. Cada alerta envía ~`450` tokens de entrada y recibe ~`100` de texto más el razonamiento interno del modelo (con `effort: low`, del orden de cientos de tokens). Estimación por alerta, a confirmar con `--verificar-llm` y los logs:
+- **LLM (Módulo 3):** API de Anthropic. **Medido** con 4 alertas reales: ~1,000 tokens de entrada y ~120 de salida por alerta, con `effort: low`.
 
-| Modelo | Precio (entrada / salida por 1M tokens) | Costo por alerta (estimado) | 150 alertas/mes |
-|---|---|---|---|
-| **`claude-opus-5-5`** *(por defecto)* | $4 / $20 | ~`$0.007 USD` | ~`$1.0 USD` |
-| `claude-sonnet-5-5` | $2 / $10 | ~`$0.004 USD` | ~`$0.5 USD` |
-| `claude-haiku-5-5` | $0.10 / $0.50 | ~`$0.0002 USD` | ~`$0.03 USD` |
-| Plantilla (`--sin-llm` o respaldo) | — | `$0` | `$0` |
+| Modelo | Precio (entrada / salida por 1M tokens) | Costo por alerta (medido) | Latencia mediana | Día de tormenta (42 alertas) |
+|---|---|---|---|---|
+| `claude-opus-5-5` *(por defecto)* | $4 / $20 | ~$0.006 USD | 2.2 s | ~$0.27 USD |
+| **`claude-sonnet-5-5`** *(recomendado)* | $2 / $10 | ~$0.003 USD | 1.9 s | ~$0.13 USD |
+| `claude-haiku-5-5` | $0.10 / $0.50 | ~$0.0002 USD | 1.6 s | ~$0.01 USD |
+| Plantilla (`--sin-llm` o respaldo) | — | $0 | — | $0 |
+
+Cada envío deja en `logs/agente_telegram.jsonl` los tokens, la latencia y el costo. Detalle en [modulo3_agente_telegram/README.md](modulo3_agente_telegram/README.md).
 
 Ver arquitectura completa, principios de programación funcional y Modelo Entidad-Relación (ERD) en [docs/arquitectura_y_modelo_datos.md](docs/arquitectura_y_modelo_datos.md).

@@ -1,199 +1,298 @@
-# Módulo 1 — Informe Completo de Hallazgos, Gráficos y Metodología
+# Módulo 1: informe completo de hallazgos
 
-**Rappi · Diagnóstico Operacional · Monterrey · Documento Técnico Completo**
+**Rappi · Diagnóstico operacional · Monterrey**
 
-- **Alcance:** 1–30 de marzo de 2024 · 14 zonas operacionales · 10,080 registros horarios · 95,158 pedidos (datos sintéticos)
-- **Métrica central:** Ratio = Pedidos ÷ Repartidores (`< 0.5` sobre-oferta · `0.9–1.2` saludable · `> 1.8` saturación)
+| Dato | Detalle |
+|---|---|
+| **Alcance** | 1–30 de marzo de 2024 · 14 zonas · 10,080 horas-zona · 95,158 pedidos (datos sintéticos) |
+| **Métrica central** | Ratio = pedidos ÷ repartidores conectados: `< 0.5` sobre-oferta · `0.9–1.2` sano · `> 1.8` saturación |
+| **Reproducir** | `01_proceso_etl.ipynb` (datos) → `02_diagnostico_p1_p5.ipynb` (este análisis) → `data/insights/` (tablas para el Módulo 2) |
 
----
+## 0. Método
 
-## 0. Estructura de Entregables, Métrica Central y Control de Variables Confusas
+**Ratio promedio y ratio agregado.** El promedio de ratios da el mismo peso a una hora de madrugada con 2 pedidos y 1 repartidor (2.00) que a una hora pico con 50 y 50 (1.00); el promedio de las dos es 1.50. El ratio agregado suma antes de dividir (52 ÷ 51 = 1.02) y mide la presión real sobre la flota. Las tablas muestran los dos.
 
-### Organización de carpetas (`modulo1_diagnostico/`)
+**Tres variables confusoras controladas.** Cada hora con lluvia se compara contra su **base comparable**: la misma zona y hora, en seco y a tarifa base.
 
-- `01_proceso_etl.ipynb` y `src/etl.py`: limpian los 3 CSV crudos (`data/raw/`), auditan calidad y reparan polígonos WKT hacia `data/processed/`.
-- `02_diagnostico_p1_p5.ipynb` y `src/metricas.py`: análisis reproducible de **P1–P5** con definiciones compartidas.
-- `resumen_hallazgos.pdf` / `resumen_hallazgos.md` e `informe_hallazgos_completo.pdf` / `informe_hallazgos_completo.md`: síntesis de 1 página e informe extendido ilustrado (en formatos PDF y Markdown).
-- `data/insights/` y `src/zonas.py`: 4 tablas puente y mapeo WKT consumidos por el Motor de Alertas (Módulo 2).
+| Confusora | Por qué importa | Cómo se controla |
+|---|---|---|
+| Hora del día | Llueve más en horas pico, que ya tienen más demanda | Misma zona y hora en seco |
+| Bonos en tormenta | En 3 de las 11 lluvias se pagó un bono que amortiguó el ratio | El efecto de la lluvia se mide en los **8 eventos sin bono** |
+| Recargo de hora pico | En pico seco conviven dos tarifas, ~54.5 y ~72.6 MXN. Las tormentas sin bono se pagaron a tarifa base | Base seca **a tarifa base** (≤ 62 MXN). Sin este control, la caída de flota por lluvia en pico parece de −37 %; con él es de **−18 %** |
 
-### Ratio promedio vs. Ratio agregado y rigor metodológico
+**Incertidumbre.** Los intervalos de 90 % remuestrean **eventos completos**, no horas: las horas de una misma tormenta no son independientes.
 
-- **Ratio agregado (`Σ Pedidos / Σ Repartidores`):** pondera cada fila por su flota conectada. Evita que una hora de madrugada (2/1 = 2.00) pese igual que una hora pico (50/50 = 1.00): el promedio simple da 1.50, mientras el agregado refleja la carga real (52/51 = 1.02). Mostramos ambos en las tablas.
-- **Control 1 (Hora × lluvia):** la lluvia cae sobre todo en horas pico; comparamos cada hora lluviosa contra la **base seca de la misma zona, hora y tipo de día**.
-- **Control 2 (Simultaneidad):** en 3 tormentas se subieron bonos; medimos el efecto puro de la lluvia en las **8 tormentas sin incentivo**.
+**Términos:**
+- **Pedidos en riesgo:** `max(0, pedidos − 1.2 × repartidores)`, es decir, los pedidos por encima de la capacidad sana.
+- **Hora con lluvia:** ≥ 0.5 mm/h. Por debajo es llovizna.
+- **Hora pico:** 12–14 h y 19–21 h.
 
----
+## 1. Contexto: un día seco y los 11 eventos de lluvia
 
-## 1. Contexto de un Día Normal, Calendario y Eventos de Lluvia
+En seco hay dos picos de demanda:
+- **almuerzo** (12–14 h), con ratio agregado 1.38;
+- **cena** (19–21 h), con 1.25.
 
-En días secos, la operación muestra dos franjas donde la demanda supera el crecimiento de la flota: **almuerzo (12:00–14:00, ratio agregado 1.38)** y **cena (19:00–21:00, ratio agregado 1.25)**. En madrugada (00, 07 y 23 h) aparece un salto sintético de cambio de turno (4.2–6.8 repartidores para `< 1` pedido, ratio 0.12–0.20) ajeno a incentivos. Al revisar el calendario en seco, la primera y segunda quincena resultan idénticas (8.79 vs. 8.94 pedidos/h; ratio agregado 0.94 vs. 0.95; 4% saturadas), descartando efecto quincenal; en fin de semana la demanda sube de forma pareja (+8% a +11%) en todos los perfiles urbanos.
+El resto del día está equilibrado o con sobre-oferta. Los saltos de repartidores a las 00, 07 y 23 h son cambios de turno sin pedidos.
+
+El calendario no explica la saturación:
+- las quincenas tienen el mismo volumen (8.79 frente a 8.94 pedidos por hora) y el mismo ratio agregado (0.98 frente a 1.00);
+- el fin de semana sube la demanda 8–11 %, parejo en todos los perfiles urbanos.
 
 ![Curva horaria en día seco](figuras/ctx_curva_horaria.png)
 
-> **Figura 0 (Contexto):** Las líneas comparan pedidos vs. repartidores durante las 24 h en seco y las barras muestran cuándo el ratio agregado supera el techo saludable de 1.2 (franjas sombreadas 12–14 h y 19–21 h).
+*Figura 0. Pedidos y repartidores por hora en seco. Las franjas sombreadas son las horas en que el ratio agregado supera 1.2. Sirve para definir la hora pico con datos y no por convención.*
 
-### Los 11 eventos de lluvia identificados (precipitación ≥ 0.5 mm/h)
+**El recargo de hora pico decide la saturación en seco.** Dentro de una misma fecha y hora, unas zonas tuvieron recargo y otras no (pasó en el 100 % de las fechas-hora pico). Eso acerca la comparación a un experimento natural.
 
-| ID | Fecha | Inicio | Duración | Lluvia máx (mm/h) | Earnings medio | Ratio base | Ratio prom. | Ratio agg. | % Saturadas | ¿Incentivado? |
-|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| 1 | 2024-03-02 | 02:00 | 1 h | 0.5 | 56.1 MXN | 0.46 | 0.50 | **0.50** | 0% | **No** |
-| 2 | 2024-03-05 | 14:00 | 5 h | 10.1 | 56.3 MXN | 0.92 | 1.84 | **1.79** | 30% | **No** |
-| 3 | 2024-03-07 | 17:00 | 1 h | 0.7 | 56.2 MXN | 0.79 | 0.78 | **0.80** | 0% | **No** |
-| 4 | 2024-03-08 | 12:00 | 4 h | 8.4 | 56.6 MXN | 1.29 | 2.39 | **2.35** | 75% | **No** |
-| 5 | 2024-03-12 | 15:00 | 1 h | 0.7 | 56.7 MXN | 0.77 | 0.78 | **0.78** | 0% | **No** |
-| 6 | 2024-03-12 | 19:00 | 4 h | 10.3 | 93.4 MXN | 1.24 | 1.06 | **1.07** | 0% | **Sí** |
-| 7 | 2024-03-15 | 10:00 | 5 h | 6.1 | 72.6 MXN | 1.30 | 1.33 | **1.37** | 4% | **Sí** |
-| 8 | 2024-03-20 | 18:00 | 4 h | 8.8 | 81.3 MXN | 1.20 | 1.15 | **1.17** | 2% | **Sí** |
-| 9 | 2024-03-25 | 08:00 | 1 h | 0.7 | 56.8 MXN | 0.62 | 0.62 | **0.60** | 0% | **No** |
-| 10 | 2024-03-25 | 12:00 | 3 h | 3.8 | 56.5 MXN | 1.46 | 2.13 | **2.10** | 88% | **No** |
-| 11 | 2024-03-28 | 16:00 | 7 h | 10.3 | 56.2 MXN | 1.04 | 2.03 | **2.02** | 48% | **No** |
+| Pico seco | Horas-zona | Pago medio | Pedidos | Repartidores | Ratio agregado | % saturadas |
+|---|---:|---:|---:|---:|---:|---:|
+| Tarifa base (≤ 62 MXN) | 977 | 54.5 MXN | 24.0 | 14.0 | **1.72** | **36 %** |
+| Con recargo (> 62 MXN) | 1,235 | 72.6 MXN | 24.5 | 22.0 | **1.11** | **0 %** |
 
----
+La demanda es la misma; cambia la flota.
 
-## P1 · ¿En qué horas del día y en qué zonas la operación alcanza niveles críticos de saturación?
+**Los 11 eventos de lluvia:**
 
-> **Respuesta directa:** En días secos la saturación crítica ocurre **únicamente en el almuerzo (12:00–14:00) y la cena (19:00–21:00)**, liderada en frecuencia por **San Nicolás (22%), MTY_Guadalupe (21%) y Mitras Centro (19%)**. Con lluvia, la saturación se extiende **de corrido entre las 12:00 y las 22:00**, concentrándose en **Carretera Nacional (68% en pico) y Santiago (58%)**.
+| # | Fecha | Inicio | Horas | Lluvia máx. | Pago medio | Ratio base | Ratio agregado | % saturadas | Bono |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | 2 mar | 02:00 | 1 | 0.5 | 56.1 | 0.42 | 0.50 | 0 % | No |
+| 2 | 5 mar | 14:00 | 5 | 10.1 | 56.3 | 0.99 | 1.79 | 30 % | No |
+| 3 | 7 mar | 17:00 | 1 | 0.7 | 56.2 | 0.80 | 0.80 | 0 % | No |
+| 4 | 8 mar | 12:00 | 4 | 8.4 | 56.6 | 1.54 | **2.35** | **75 %** | No |
+| 5 | 12 mar | 15:00 | 1 | 0.7 | 56.7 | 0.80 | 0.78 | 0 % | No |
+| 6 | 12 mar | 19:00 | 4 | 10.3 | **93.4** | 1.47 | 1.07 | 0 % | **Sí** |
+| 7 | 15 mar | 10:00 | 5 | 6.1 | **72.6** | 1.50 | 1.37 | 4 % | **Sí** |
+| 8 | 20 mar | 18:00 | 4 | 8.8 | **81.3** | 1.43 | 1.17 | 2 % | **Sí** |
+| 9 | 25 mar | 08:00 | 1 | 0.7 | 56.8 | 0.61 | 0.60 | 0 % | No |
+| 10 | 25 mar | 12:00 | 3 | 3.8 | 56.5 | 1.79 | **2.10** | **88 %** | No |
+| 11 | 28 mar | 16:00 | 7 | 10.3 | 56.2 | 1.18 | **2.02** | **48 %** | No |
 
-**Variables y método:** Se cruzan `hour`, `zone`, `ratio` (`> 1.8`), `orders`, `connected_rt`, `precipitation_mm` y `pedidos_en_riesgo` (pedidos sobre `1.2 × RT`), separando condiciones secas vs. lluvia para no atribuir al horario un colapso climático. **Por qué este gráfico:** el mapa de calor cruza simultáneamente 14 zonas × 24 horas para ubicar dónde y cuándo ocurre el problema, mientras las barras cuantifican el volumen real afectado por franja.
+Las tormentas sin bono se pagaron a tarifa base: no tuvieron ni siquiera el recargo habitual de hora pico.
+
+## P1 · ¿En qué horas y zonas hay saturación crítica?
+
+> **Respuesta.** Solo en almuerzo (12–14 h) y cena (19–21 h). Dos de cada tres horas saturadas son horas pico sin lluvia pagadas a tarifa base.
+
+**Cuánto:**
+- 513 de 10,080 horas-zona (5.1 %) superan el ratio 1.8. Concentran **13,657 pedidos**, el 14.4 % del mes.
+- En el mes, **11,003 pedidos** quedaron por encima de la capacidad sana (1.2) y **2,101** por encima de 1.8.
+- Solo 2 horas saturadas tienen menos de 5 pedidos: no es ruido de madrugada.
 
 ![Saturación por zona y hora](figuras/p1_saturacion_zona_hora.png)
 
-> **Figura 1 (P1):** Heatmap de % de horas saturadas (`ratio > 1.8`) por zona y hora, junto al volumen de pedidos en riesgo por franja en seco vs. lluvia.
+*Figura 1. Mapa de calor zona × hora del % de horas saturadas y origen de las 513 horas saturadas. El mapa muestra dónde y cuándo ocurre; las barras, por qué.*
 
-| Franja horaria | Condición | Horas-zona | Pedidos prom. | RT prom. | Ratio prom. | Ratio agg. | % Saturadas | Pedidos en riesgo |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Almuerzo (12–14 h) | Sin lluvia | 1,120 | 25.3 | 18.4 | 1.46 | **1.38** | **21%** | 4,805 |
-| Almuerzo (12–14 h) | Con lluvia (≥ 0.5 mm/h) | 140 | 29.6 | 14.2 | 2.28 | **2.09** | **69%** | 1,761 |
-| Cena (19–21 h) | Sin lluvia | 1,134 | 23.3 | 18.5 | 1.33 | **1.26** | **11%** | 3,280 |
-| Cena (19–21 h) | Con lluvia (≥ 0.5 mm/h) | 126 | 29.4 | 19.9 | 1.77 | **1.48** | **33%** | 808 |
-| Resto del día | Sin lluvia | 7,322 | 4.2 | 6.0 | 0.59 | **0.69** | **0%** | 197 |
-| Resto del día | Con lluvia (≥ 0.5 mm/h) | 238 | 9.2 | 9.1 | 1.11 | **1.01** | **5%** | 153 |
+| Franja | Condición | Horas-zona | Ratio promedio | Ratio agregado | % saturadas | Pedidos en riesgo |
+|---|---|---:|---:|---:|---:|---:|
+| Almuerzo 12–14 h | Seco | 1,120 | 1.46 | 1.38 | 21 % | 4,805 |
+| Almuerzo 12–14 h | Lluvia | 140 | 2.28 | **2.09** | **69 %** | 1,761 |
+| Cena 19–21 h | Seco | 1,134 | 1.33 | 1.26 | 11 % | 3,280 |
+| Cena 19–21 h | Lluvia | 126 | 1.77 | 1.48 | 33 % | 808 |
+| Resto del día | Seco | 7,322 | 0.59 | 0.69 | 0 % | 197 |
+| Resto del día | Lluvia | 238 | 1.11 | 1.01 | 5 % | 153 |
 
-En total, **513 de 10,080 horas-zona (5.1%)** superan el umbral crítico, concentrando **13,657 pedidos (14.4% del mes)** y **11,003 pedidos en riesgo**. Solo 2 horas saturadas tuvieron `< 5` pedidos (descartando ruido de madrugada). *Regla al Módulo 2:* priorizar 12–14 h y 19–21 h, ampliar vigilancia a 08–22 h con lluvia y filtrar horas de volumen mínimo (`< 3` pedidos).
+**Origen de las 513 horas saturadas:**
 
----
+| Origen | Horas | % |
+|---|---:|---:|
+| Pico seco a tarifa base | 348 | 68 % |
+| Pico seco con recargo | 0 | 0 % |
+| Lluvia (≥ 0.5 mm/h) | 151 | 29 % |
+| Llovizna (también en pico a tarifa base) | 14 | 3 % |
 
-## P2 · ¿Qué variable externa se correlaciona con el deterioro del ratio y cuál es el mecanismo?
+Contando la llovizna, **362 de 513 (71 %) son hora pico sin recargo**.
 
-> **Respuesta directa:** La variable externa es la **precipitación (`precipitation_mm`)**, con correlación de **+0.50** frente al aumento del ratio al comparar contra días secos equivalentes de la misma zona y hora. Desde **0.5 mm/h** actúa mediante un **efecto tijera**: suben los pedidos (+13% a +27%) mientras se desconectan repartidores (-20% a -37%).
+**Dónde:**
+- **En seco,** encabezan San Nicolás (22 % de sus horas pico), Guadalupe (21 %) y Mitras Centro (19 %). Las diferencias entre zonas **no son significativas** (11–23 %, prueba de permutación p ≈ 0.17): en seco es un problema de toda la ciudad.
+- **Con lluvia en pico,** encabezan **Carretera Nacional (68 %)** y **Santiago (58 %)**.
 
-**Variables y método:** Se comparan `orders` y `connected_rt` frente a su base seca (`zone + hour + day_type`) dentro de los 8 eventos sin bono. **Por qué este gráfico:** las barras agrupadas muestran el movimiento opuesto de demanda y oferta en cada tramo de lluvia, y la curva confirma desde qué intensidad se cruza el umbral crítico de 1.8.
+## P2 · ¿Qué variable externa deteriora el ratio y cómo actúa?
 
-![Mecanismo en tijera de la lluvia](figuras/p2_mecanismo_lluvia.png)
+> **Respuesta.** La precipitación. Frente a la misma zona y hora en seco, su correlación con el aumento del ratio es **+0.41**. La correlación simple, de +0.32, mezcla lluvia con hora pico. Actúa en tijera: sube la demanda y baja la oferta a la vez.
 
-> **Figura 2 (P2):** Cambio porcentual de pedidos y repartidores frente a su base seca (izquierda) y salto del ratio promedio respecto al umbral 1.8 (derecha).
+![Mecanismo en tijera](figuras/p2_mecanismo_lluvia.png)
 
-| Intensidad de lluvia | Horas-zona | Δ Pedidos | Δ Repartidores | Ratio base | Ratio lluvia prom. | Ratio lluvia agg. | % Saturadas |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 0-0.5 mm/h | 126 | +7% | -7% | 0.77 | 0.89 | **1.33** | 11% |
-| 0.5-2 mm/h | 98 | +13% | -20% | 1.05 | 1.67 | **1.70** | 42% |
-| 2-5 mm/h | 84 | +21% | -29% | 1.04 | 1.68 | **1.72** | 37% |
-| 5-8 mm/h | 56 | +27% | -31% | 1.11 | 2.09 | **2.11** | 54% |
-| >8 mm/h | 70 | +26% | -37% | 1.13 | 2.28 | **2.22** | 64% |
+*Figura 2. Cambio de pedidos y de repartidores por intensidad de lluvia, y el ratio con lluvia frente a su base. Las barras opuestas muestran la tijera; el panel derecho, cuánto se acerca cada tramo al umbral de 1.8.*
 
-Debajo de 0.5 mm/h el impacto es marginal (ratio 0.89). Al coincidir con hora pico sin bono, la lluvia satura el **96% de las horas-zona (ratio 2.65, agregado 2.41)** frente a solo **7% fuera de pico (ratio 1.20)**, sin efecto anticipado ni residual en la hora previa o posterior (Δ ratio = -0.02 y +0.01). *Regla al Módulo 2:* umbral base de 0.5 mm/h modulado por franja horaria y sensibilidad zonal.
-
----
-
-## P3 · ¿Todas las zonas responden igual? Zonas más vulnerables y explicación
-
-> **Respuesta directa:** **No, no responden igual.** **Santiago** y **Carretera Nacional** son críticas (sufren más del doble de deterioro que el centro), seguidas en nivel alto por **Santa Catarina** y **MTY_Apodaca_Huinalá**. La caída de repartidores explica el **96% de la brecha entre zonas (r = -0.98)**.
-
-**Variables y método:** Se calcula el cambio del ratio (`ratio − ratio_base`) por zona en los 8 eventos sin incentivo, acotando la incertidumbre con **bootstrap por evento (2,000 réplicas, IC 90%)**. **Por qué este gráfico:** el ranking con barras de error muestra qué diferencias son robustas, y el panel divergente adjunto demuestra visualmente que la brecha nace de la oferta y no de la demanda.
-
-![Sensibilidad a la lluvia por zona](figuras/p3_sensibilidad_zonas.png)
-
-> **Figura 3 (P3):** Ranking de aumento del ratio bajo lluvia (IC 90% por evento) y descomposición en cambio de pedidos vs. repartidores por zona.
-
-| Zona | Nivel | Ratio base | Ratio lluvia | Δ Ratio [IC 90%] | Δ Pedidos | Δ RT | % Sat. | Descripción oficial (`ZONE_INFO`) |
-|---|---|---:|---:|---|---:|---:|---:|---|
-| **Santiago** | Crítica | 1.00 | 2.61 | +1.61 [0.75, 2.03] | +20% | **-46%** | 78% | Mountain/rural south – highway access only (~500m elevation) |
-| **Carretera Nacional** | Crítica | 1.03 | 2.21 | +1.18 [0.75, 1.41] | +24% | **-39%** | 65% | Highway corridor south – open roads, fast-food clusters |
-| **Santa Catarina** | Alta | 1.07 | 1.98 | +0.91 [0.49, 1.11] | +18% | **-32%** | 43% | Western suburb, hilly terrain (~150m above valley) |
-| **MTY_Apodaca_Huinalá** | Alta | 0.97 | 1.81 | +0.84 [0.43, 1.17] | +18% | **-30%** | 39% | Industrial/logistics northern zone |
-| **Independencia** | Normal | 1.04 | 1.74 | +0.70 [0.42, 0.86] | +21% | **-27%** | 43% | Working-class neighbourhood, high order density |
-| **Escobedo** | Normal | 1.07 | 1.76 | +0.69 [0.45, 0.82] | +27% | **-24%** | 43% | Northern residential suburb |
-| **San Pedro** | Normal | 1.05 | 1.73 | +0.68 [0.42, 0.82] | +21% | **-23%** | 43% | Affluent municipality, high average ticket (~100m above valley) |
-| **La Fe** | Normal | 1.00 | 1.67 | +0.67 [0.46, 0.83] | +23% | **-27%** | 35% | Eastern residential zone |
-| **Apodaca Centro** | Normal | 1.09 | 1.75 | +0.66 [0.39, 0.77] | +18% | **-23%** | 43% | Suburban municipality, industrial mix |
-| **San Nicolás** | Normal | 1.07 | 1.71 | +0.64 [0.37, 0.80] | +19% | **-23%** | 39% | Large residential municipality |
-| **Centro** | Normal | 1.05 | 1.65 | +0.60 [0.37, 0.71] | +19% | **-22%** | 43% | Downtown Monterrey – high-density commercial/residential |
-| **MTY_Guadalupe** | Normal | 1.10 | 1.69 | +0.59 [0.38, 0.69] | +22% | **-21%** | 43% | Eastern municipality, mixed residential |
-| **Cumbres Poniente** | Normal | 1.06 | 1.63 | +0.57 [0.30, 0.72] | +17% | **-23%** | 35% | Residential west, newer developments (~80m above valley) |
-| **Mitras Centro** | Normal | 1.08 | 1.63 | +0.55 [0.32, 0.65] | +16% | **-21%** | 43% | Traditional residential/commercial neighbourhood |
-
-**Datos oficiales vs. interpretación física:** La columna oficial `description` describe a *Santiago* como zona rural/montañosa (~500 m de elevación) con acceso único por autopista (y opera con apenas 4–8 RT en seco) y a *Carretera Nacional* como corredor carretero abierto al sur. La hipótesis de que las pendientes, distancias largas y riesgo vial disuaden a los repartidores durante tormentas es consistente con el dato, pero requeriría telemetría GPS para validarse en campo.
-
----
-
-## P4 · ¿El nivel de earnings está bien calibrado? Periodos con gasto ineficiente y días exactos
-
-> **Respuesta directa:** **No, no está bien calibrado, y sí hay periodos claros de gasto ineficiente.** Se detectan tres fallas: **(1) bonos altos sin riesgo en 4 días secos exactos**, **(2) omisión de incentivos en 4 tormentas** y **(3) tarifas fijas en pesos** que no se ajustan al cambiar la hora durante una misma lluvia.
-
-**Variables y método:** Juzgar un incentivo mirando si el ratio final quedó bajo es un error causal (el 12 mar 20:00 h se pagaron 93 MXN y el ratio quedó en 1.18 porque el bono evitó el colapso). Evaluamos cada hora según el **riesgo previo** frente a la tarifa mediana seca de esa zona y hora (`earnings_ref`). En hora pico seca, activar el recargo normal (~72.6 MXN) reduce la saturación de 35.5% a **0.0%**, por lo que no es ineficiente; el gasto ineficiente real ocurre en campañas fuera de pico sin lluvia. **Por qué este gráfico:** ubica en el calendario de 30 días cuándo se gastó sin riesgo frente a qué días colapsaron por falta de bono.
-
-![Calibración diaria de earnings](figuras/p4_calibracion_earnings.png)
-
-> **Figura 4 (P4):** Prima diaria clasificada por riesgo previo (arriba) y horas-zona saturadas por falta de incentivo durante lluvias (abajo).
-
-### 1) Días exactos con gasto ineficiente (seco fuera de pico)
-
-| Fecha | Horario | Pago | Ref. | Ratio base | Ratio prom. | Ratio agg. | Sobre-oferta | Prima desperdiciada |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 2024-03-03 (Domingo) | 08:00–11:00 | 85.7 MXN | 54.6 MXN | 0.73 | 0.39 | **0.40** | 69% | **8,174 MXN** |
-| 2024-03-07 (Jueves) | 15:00–17:00 | 84.9 MXN | 54.7 MXN | 0.76 | 0.39 | **0.40** | 96% | **6,396 MXN** |
-| 2024-03-14 (Jueves) | 09:00–12:00 | 85.4 MXN | 54.5 MXN | 0.91 | 0.48 | **0.49** | 45% | **10,824 MXN** |
-| 2024-03-22 (Viernes) | 15:00–18:00 | 85.9 MXN | 54.5 MXN | 0.77 | 0.40 | **0.41** | 98% | **10,287 MXN** |
-
-Total en los 4 bloques: **35,681 MXN** de prima (98,552 MXN totales), más 17,847 MXN sobredimensionados en lluvias fuera de pico (12, 15 y 20 mar).
-
-### 2) Días exactos con sub-incentivo bajo lluvia
-
-| Fecha | Horas lluvia | H-zona sat. | Ratio base | Ratio prom. | Ratio agg. | Pedidos en riesgo |
+| Lluvia | Horas-zona | Δ pedidos | Δ repartidores | Ratio base | Ratio con lluvia | % saturadas |
 |---|---:|---:|---:|---:|---:|---:|
-| 2024-03-05 | 5 h | **21** | 0.94 | 1.93 | **1.90** | 354 |
-| 2024-03-08 | 4 h | **42** | 1.32 | 2.46 | **2.40** | 698 |
-| 2024-03-15 | 3 h | **1** | 1.42 | 1.62 | **1.62** | 111 |
-| 2024-03-25 | 4 h | **37** | 1.26 | 1.78 | **1.90** | 500 |
-| 2024-03-28 | 7 h | **46** | 1.07 | 2.11 | **2.10** | 726 |
+| < 0.5 mm/h (llovizna) | 126 | +7 % | +1 % | 0.86 | 0.89 | 11 % |
+| 0.5–2 mm/h | 98 | +13 % | −9 % | 1.19 | 1.67 | 42 % |
+| 2–5 mm/h | 84 | +21 % | −19 % | 1.16 | 1.68 | 37 % |
+| 5–8 mm/h | 56 | +27 % | −22 % | 1.26 | 2.09 | 54 % |
+| > 8 mm/h | 70 | +26 % | −25 % | 1.32 | 2.28 | 64 % |
 
-**3) Trampa de monto fijo:** el 15 mar (11→12 h) dejar ~72 MXN al entrar almuerzo subió el ratio agregado de 0.93 a **1.59**; el 12 mar (21→22 h) dejar ~93 MXN tras cena generó sobre-pago (**0.69**).
+**La hora decide el impacto.** La saturación no sube en rampa con la lluvia; es un escalón que depende de la hora y de la zona.
 
----
+| Lluvia sin bono | Horas-zona | Δ flota (base mezclada) | Δ flota (base comparable) | Ratio base | Ratio con lluvia | % saturadas |
+|---|---:|---:|---:|---:|---:|---:|
+| Fuera de pico | 182 | −20 % | **−16 %** | 0.77 | 1.20 | 7 % |
+| En hora pico | 140 | −37 % | **−18 %** | 1.74 | **2.65** | **96 %** |
 
-## P5 · ¿Qué relación tiene earnings con la saturación? ¿Es simple o condicional?
+- **En pico,** cualquier lluvia desde 0.5 mm/h satura.
+- **Fuera de pico,** casi solo saturan Santiago y Carretera Nacional, y desde ~2 mm/h.
+- **Antes y después de la lluvia** no hay efecto: Δ ratio de −0.08 la hora previa y −0.03 la siguiente.
 
-> **Respuesta directa:** **Subir el nivel de earnings atrae repartidores y frena la saturación, pero NO es una relación simple:** depende de la hora, del clima y de la zona, y **actúa de forma instantánea sin memoria entre horas**.
+**Corrección de rigor.** Contra una base que mezcla horas con y sin recargo, la flota en pico parece caer 37 %; contra la base a tarifa base cae 18 %. Esos 19 puntos no los causa la lluvia: son el recargo que esas tormentas no tuvieron. El efecto de la lluvia es real, pero es la mitad de lo que parecía.
 
-**Variables y método:** La correlación simple de todo el mes (+0.10) está sesgada porque el sistema sube el pago cuando ya hay picos o lluvia. Al comparar igual zona, hora y tipo de día, la correlación real con el ratio es **-0.71 bajo lluvia** (-0.69 en seco) y **+0.90 con repartidores**. Complementamos con la recta dosis-respuesta en lluvia y con transiciones hora a hora (`t-1 → t`). **Por qué este gráfico:** la dispersión cuantifica cuántos repartidores suma cada peso de prima, y las burbujas comparan tormentas similares con y sin bono.
+## P3 · ¿Todas las zonas responden igual?
 
-![Dosis-respuesta de earnings y saturación](figuras/p5_earnings_saturacion.png)
+> **Respuesta.** No. Santiago y Carretera Nacional son críticas. Santa Catarina y Apodaca Huinalá quedan en vigilancia. Las otras 10 responden de forma parecida.
 
-> **Figura 5 (P5):** Recuperación de flota por cada MXN de prima en lluvia (izquierda) y caída de saturación en tormentas comparables con bono vs. sin bono (derecha).
+![Sensibilidad por zona](figuras/p3_sensibilidad_zonas.png)
 
-### Dinámica hora a hora (`t-1 → t`) en hora pico seca: respuesta inmediata sin inercia (rezago `t-1` = -0.010)
+*Figura 3. Aumento del ratio con lluvia por zona, con intervalo de 90 % por evento, y Δ pedidos frente a Δ repartidores. El ranking muestra qué diferencias son robustas; el panel derecho, que la diferencia está en la oferta.*
 
-| Cambio de earnings (`t-1 → t`) | Casos | Pago `t-1 → t` | RT `t-1 → t` | Ratio `t-1 → t` | % Saturadas en `t` |
-|---|---:|---|---|---|---|
-| Baja (< -10 MXN) | 369 | 72.7 → 54.4 MXN | 21.7 → **13.9** | 1.11 → **1.75** | 40% |
-| Estable | 719 | 65.7 → 65.5 MXN | 19.2 → **19.0** | 1.34 → **1.35** | 13% |
-| Sube (> +10 MXN) | 368 | 54.5 → 72.8 MXN | 14.1 → **22.0** | 1.73 → **1.11** | 0% |
+| Zona | Nivel | Ratio base → con lluvia | Δ ratio [IC 90 %] | Δ pedidos | Δ repartidores | % saturadas |
+|---|---|---|---|---:|---:|---:|
+| **Santiago** | Crítica | 1.12 → 2.61 | +1.49 [0.61, 1.91] | +20 % | **−40 %** | 78 % |
+| **Carretera Nacional** | Crítica | 1.17 → 2.21 | +1.04 [0.62, 1.27] | +24 % | **−30 %** | 65 % |
+| Santa Catarina | Alta (vigilancia) | 1.21 → 1.98 | +0.77 [0.37, 0.96] | +18 % | −23 % | 43 % |
+| Apodaca Huinalá | Alta (vigilancia) | 1.13 → 1.81 | +0.68 [0.32, 0.95] | +18 % | −20 % | 39 % |
+| Escobedo | Normal | 1.17 → 1.76 | +0.58 [0.38, 0.70] | +27 % | −15 % | 43 % |
+| Independencia | Normal | 1.17 → 1.74 | +0.57 [0.29, 0.72] | +21 % | −17 % | 43 % |
+| San Pedro | Normal | 1.19 → 1.73 | +0.55 [0.32, 0.66] | +21 % | −12 % | 43 % |
+| Apodaca Centro | Normal | 1.22 → 1.75 | +0.53 [0.29, 0.64] | +18 % | −14 % | 43 % |
+| La Fe | Normal | 1.17 → 1.67 | +0.50 [0.32, 0.64] | +23 % | −14 % | 35 % |
+| San Nicolás | Normal | 1.23 → 1.71 | +0.48 [0.24, 0.61] | +19 % | −12 % | 39 % |
+| Guadalupe | Normal | 1.24 → 1.69 | +0.45 [0.24, 0.54] | +22 % | −10 % | 43 % |
+| Centro | Normal | 1.21 → 1.65 | +0.45 [0.24, 0.55] | +19 % | −10 % | 43 % |
+| Cumbres Poniente | Normal | 1.19 → 1.63 | +0.44 [0.15, 0.59] | +17 % | −13 % | 35 % |
+| Mitras Centro | Normal | 1.24 → 1.63 | +0.39 [0.21, 0.49] | +16 % | −9 % | 43 % |
 
-### Calibración recomendada ("de X a Y MXN") en lluvia en hora pico para volver a ratio 1.20 (Top 8 zonas)
+**Qué es robusto.** Con solo 8 eventos, los intervalos son amplios. Aun así, los límites inferiores de Santiago (+0.61) y de Carretera Nacional (+0.62) superan el valor central de todas las zonas normales (máximo +0.58).
 
-| Zona | Sensibilidad | Ratio base | Ratio sin bono | Caída RT sin bono | Ref. pico (X) | Prima necesaria | Recomendado (Y) |
-|---|---|---:|---:|---:|---:|---:|---:|
-| **Santiago** | Crítica | 1.41 | **3.74** | -53% | 67.0 MXN | +33.1 MXN | **100.1 MXN** |
-| **Carretera Nacional** | Crítica | 1.42 | **3.15** | -47% | 68.2 MXN | +31.9 MXN | **100.1 MXN** |
-| **Santa Catarina** | Alta | 1.42 | **2.85** | -41% | 68.6 MXN | +29.4 MXN | **98.0 MXN** |
-| **Escobedo** | Normal | 1.47 | **2.49** | -32% | 67.2 MXN | +28.5 MXN | **95.6 MXN** |
-| **Apodaca Centro** | Normal | 1.48 | **2.59** | -34% | 68.0 MXN | +28.4 MXN | **96.4 MXN** |
-| **San Nicolás** | Normal | 1.48 | **2.55** | -32% | 68.0 MXN | +28.4 MXN | **96.4 MXN** |
-| **San Pedro** | Normal | 1.40 | **2.56** | -36% | 67.9 MXN | +28.2 MXN | **96.1 MXN** |
-| **MTY_Guadalupe** | Normal | 1.49 | **2.42** | -29% | 69.3 MXN | +28.0 MXN | **97.3 MXN** |
+**Qué no lo es.** Santa Catarina y Apodaca Huinalá no se separan con significancia de las normales. Por eso el nivel "Alta" (Δ ratio 0.65–1.0) es de vigilancia, no un hallazgo estadístico. En hora pico no cambia nada en el motor: allí todas las zonas alertan desde 0.5 mm/h.
 
----
+**Dónde está la diferencia.** Los pedidos suben parecido en toda la ciudad, entre +16 % y +27 %. Lo que cambia es cuántos repartidores se desconectan: la correlación entre zonas es de −0.99 y el 97 % de la diferencia está en la oferta. Es una descomposición contable: dice dónde está la diferencia, no qué la causa.
 
-## 7. Conexión Directa con el Módulo 2 y Limitaciones
+**Por qué: dos hipótesis que con 14 zonas no se pueden separar.**
+1. **Flota chica:** las zonas con menos repartidores base en pico pierden más (Spearman 0.78). Santiago y Apodaca Huinalá tienen 7.3; Centro, 23.9.
+2. **Relieve y acceso:** según la descripción oficial de la zona, Santiago es *"Mountain/rural south, highway access only (~500 m elevation)"* y Carretera Nacional, *"Highway corridor south, open roads"*.
 
-El Módulo 1 entrega cuatro archivos puente en `modulo1_diagnostico/data/insights/` que parametrizan directamente las reglas del Motor de Alertas (`modulo2_motor_alertas/src/reglas.py`): `base_operativa_zona_hora.csv` (línea base y tarifa X), `efecto_lluvia_zona_bin.csv` (proyección de ratio por intensidad), `sensibilidad_zona.csv` (umbrales diferenciados Crítica/Alta/Normal) y `respuesta_earnings.csv` (cálculo exacto de Y hacia ratio 1.2 con activación *just-in-time* a 1–2 h y solo pre-alerta a 3 h). **Limitaciones:** el dataset histórico es sintético, tiene lluvia uniforme en las 14 zonas (resuelto en producción con Open-Meteo por centroide), solo 11 eventos de lluvia y 2 polígonos truncados en origen (reparados en `01_proceso_etl.ipynb`).
+Distinguirlas requiere telemetría GPS o más ciudades. Los atributos de relieve de las tablas son supuestos del analista, derivados de esa descripción.
+
+**Resiste a la corrección.** Con la base anterior, Santiago perdía "46 %" y Carretera Nacional "39 %". La magnitud bajó, pero el ranking se mantiene.
+
+## P4 · ¿Está bien calibrado el earnings a lo largo del mes?
+
+> **Respuesta.** No. Se pagó de más donde no había riesgo y faltó pago donde sí lo había. La falla más grande no es la lluvia: es la hora pico pagada a tarifa base.
+
+**Método.** Juzgar un pago por el ratio que resultó es un error. Un bono que funciona deja el ratio bajo *porque* evitó la saturación: el 12 de marzo a las 20 h se pagaron 93 MXN y el ratio quedó en 1.18. Por eso cada hora se clasifica por el riesgo que tenía **antes** de pagar, y la prima se mide sobre la tarifa base.
+
+![Calibración de earnings](figuras/p4_calibracion_earnings.png)
+
+*Figura 4. Arriba, la prima diaria según su uso; abajo, las horas saturadas por falta de incentivo en los mismos 30 días. Al compararlas se ve que el gasto sin riesgo y la falta de pago caen en días distintos.*
+
+**1. Pago sin riesgo (seco, fuera de pico) en 4 días exactos.** En las 14 zonas:
+
+| Fecha | Horario | Pago | Tarifa base | Ratio agregado | Sobre-oferta | Prima |
+|---|---|---:|---:|---:|---:|---:|
+| Dom 3 mar | 08:00–11:00 | 85.7 | 54.3 | 0.40 | 69 % | 8,261 MXN |
+| Jue 7 mar | 15:00–17:00 | 84.9 | 54.2 | 0.40 | 96 % | 6,499 MXN |
+| Jue 14 mar | 09:00–12:00 | 85.4 | 54.2 | 0.49 | 45 % | 10,928 MXN |
+| Vie 22 mar | 15:00–18:00 | 85.9 | 54.1 | 0.41 | 98 % | 10,423 MXN |
+
+Total: **36,111 MXN de prima** sin efecto útil. Además hubo 16,437 MXN de bono en lluvias fuera de pico (12, 15 y 20 de marzo), donde el ratio quedó en 0.78.
+
+**2. Tormentas sin bono:**
+
+| Fecha | Horas de lluvia | Horas-zona saturadas | Ratio agregado | Pedidos en riesgo |
+|---|---:|---:|---:|---:|
+| 5 mar | 5 | 21 | 1.79 | 355 |
+| 8 mar | 4 | 42 | 2.35 | 699 |
+| 25 mar | 4 | 37 | 1.87 | 500 |
+| 28 mar | 7 | 47 | 2.02 | 735 |
+
+Total: **147 horas saturadas y 2,289 pedidos en riesgo**.
+
+**3. Pico sin recargo, casi todos los días.**
+- 977 horas-zona secas, el 44 % del pico seco.
+- 348 saturadas: el **68 % de todas las del mes**.
+- 7,068 pedidos en riesgo: el 64 %.
+- Con recargo se saturaron 0 de 1,235.
+
+Poner el recargo observado (+18 MXN) en esas horas costaría **~424 k MXN**: el 7.2 % del gasto del mes (5.9 M MXN), unos 60 MXN por pedido en riesgo. El pago sin riesgo (36 k MXN) cubre solo el 9 %: reasignarlo no alcanza, hay que priorizar zonas y horas.
+
+**4. Montos fijos que no siguen a la hora.**
+- El 15 de marzo se mantuvieron ~72 MXN al entrar al almuerzo y no alcanzaron: el ratio pasó de 0.93 a 1.59.
+- El 12 de marzo se mantuvieron ~93 MXN a las 22 h, ya fuera de pico, y sobraron: el ratio quedó en 0.69.
+
+**El calendario no es el problema.** Entre quincenas, la prima diaria y el ratio agregado son parecidos (1.02 frente a 1.04), y lo mismo entre semana y fin de semana.
+
+**Límite.** El efecto del recargo es observacional. Que en la misma fecha y hora unas zonas lo tuvieran y otras no lo acerca a un experimento natural, pero no prueba causalidad.
+
+## P5 · ¿Qué relación tiene el earnings con la saturación?
+
+> **Respuesta.** Pagar más atrae repartidores y reduce la saturación, pero la relación no es simple: depende de la lluvia, la hora y la zona, y dura solo mientras se paga.
+
+**La correlación bruta engaña.** Es de +0.10 porque el pago se sube cuando ya hay riesgo (causalidad inversa). Comparando la misma zona, hora y tipo de día:
+
+| | Con lluvia | En seco |
+|---|---:|---:|
+| Correlación con los repartidores | +0.90 | +0.85 |
+| Correlación con el ratio | **−0.71** | −0.69 |
+
+![Earnings y saturación](figuras/p5_earnings_saturacion.png)
+
+*Figura 5. A la izquierda, la dosis-respuesta: MXN sobre la tarifa base frente al cambio de repartidores. A la derecha, tormentas de intensidad parecida con y sin bono. La recta da el k que usa el motor; las burbujas, la evidencia directa.*
+
+**Cuánto atrae cada MXN.** Con lluvia, Δ repartidores = −0.223 + **0.0278** × (pago − tarifa base), con r = 0.92 y n = 504 horas-zona. Es decir:
+- cada MXN suma **2.78 % de la flota base** (IC 90 % por evento: 2.44–2.99 %);
+- sin pago extra, la lluvia quita 22 %.
+
+**La pendiente es estable:**
+- con lluvia, 0.0280 en pico y 0.0276 fuera de pico;
+- en seco, 0.0302 y 0.0313.
+
+**Depende de la hora:**
+
+| Extra sobre la tarifa base | Fuera de pico con lluvia: % saturadas | En pico con lluvia: % saturadas |
+|---|---:|---:|
+| < 5 MXN | 8 % | 98 % |
+| 5–15 MXN | 3 % | 68 % |
+| 15–22 MXN | 0 % | 6 % |
+| 22–30 MXN | 0 % | 2 % |
+| > 30 MXN | 0 % | 0 % |
+
+**Sin memoria.** En pico seco, subir el pago (de 54.5 a 72.8 MXN) suma ~8 repartidores **en esa misma hora** y el ratio pasa de 1.73 a 1.11. Bajarlo los pierde en la hora siguiente: el ratio pasa de 1.11 a 1.75. En la regresión con rezago, la hora anterior no tiene efecto propio (coeficiente −0.010). Pagar horas antes de la lluvia es gasto sin efecto.
+
+**Pago necesario en pico con lluvia** para volver al ratio 1.2, con tope de 97 MXN (el máximo pagado en el mes):
+
+| Zona | Nivel | Ratio sin bono | Tarifa base (X) | Pago necesario (Y) |
+|---|---|---:|---:|---:|
+| Santiago | Crítica | 3.74 | 53.9 | **93.0** |
+| Carretera Nacional | Crítica | 3.15 | 54.5 | **92.7** |
+| Santa Catarina | Alta | 2.85 | 54.6 | 90.3 |
+| Apodaca Centro | Normal | 2.59 | 55.2 | 88.6 |
+| San Pedro | Normal | 2.56 | 55.0 | 87.9 |
+| San Nicolás | Normal | 2.55 | 53.2 | 87.4 |
+| Centro | Normal | 2.43 | 54.5 | 86.8 |
+| Cumbres Poniente | Normal | 2.28 | 54.5 | 81.1 |
+
+Las tormentas pagadas a 73–93 MXN saturaron el 0–4 % de sus horas. Las de intensidad parecida sin bono, entre el 30 y el 88 %.
+
+**Sesgo declarado.** En las lluvias "sin bono" se pagó, en promedio, 2.1 MXN sobre la tarifa base. Por eso el efecto neto de la lluvia es de −22 % y no de −17 %, y el Y calculado puede quedar ~2 MXN corto. Corregirlo no mejora el backtest del Módulo 2.
+
+## Conexión con el Módulo 2 y límites
+
+| Tabla (`data/insights/`) | Contenido | Uso en el motor |
+|---|---|---|
+| `base_operativa_zona_hora.csv` | Pedidos (zona × hora × tipo de día), repartidores y tarifa base (zona × hora) | Base del ratio proyectado y la X de "de X a Y MXN" |
+| `efecto_lluvia_bin.csv` | Δ pedidos y Δ repartidores por intensidad (8 eventos sin bono) | Ratio proyectado por intensidad |
+| `sensibilidad_zona.csv` | Δ repartidores, Δ ratio con IC 90 % y nivel por zona | Ajuste por zona y umbral de lluvia diferenciado |
+| `respuesta_earnings.csv` | Repartidores por MXN (k, con IC) y pago necesario | Cálculo de Y |
+
+**Reglas que el motor toma de aquí:**
+- vigilar 12–14 h y 19–21 h;
+- en pico, alertar con cualquier lluvia; fuera de pico, solo en zonas críticas desde ~2 mm/h;
+- decidir 1–2 h antes, pero pagar solo desde la hora de la lluvia;
+- objetivo explícito: llevar el ratio a 1.2.
+
+**Límites:**
+1. **Datos sintéticos de un mes:** 11 lluvias, de las cuales 3 tuvieron bono. Los intervalos por evento reflejan esa incertidumbre.
+2. **La lluvia es igual en las 14 zonas,** así que no hay evidencia de lluvias localizadas. En producción, Open-Meteo consulta cada zona.
+3. **Todo es observacional:** los efectos del recargo y del bono se infieren comparando horas, sin un experimento controlado.
+4. **La explicación física** (relieve o flota chica) es una hipótesis.
+5. **Artefactos del dataset:** saltos de repartidores a las 00, 07 y 23 h, y dos polígonos truncados en la fuente, reparados en `01_proceso_etl.ipynb`.
