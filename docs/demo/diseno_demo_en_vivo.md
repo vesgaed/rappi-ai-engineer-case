@@ -1,6 +1,6 @@
 # Diseño: demo en vivo y simulador de operación
 
-**Estado:** propuesta para aprobación · 15 de diciembre de 2026
+**Estado:** aprobado por el usuario el 15 de diciembre de 2026, con la ampliación del motor (sección 5bis)
 
 ## 1. Para qué
 
@@ -217,6 +217,83 @@ El panel abre en la pestaña **Simulación**. Arriba, siempre visible, un **"Có
 - **Tope de gasto del LLM:** máximo 30 redacciones por sesión (~$0.10 con Sonnet). Después se usa plantilla y se avisa.
 - **Respuestas HTML.** El HTML escapa todo texto que venga de participantes, como sus nombres.
 
+## 5bis. Motor de balance: el Módulo 2 ampliado más allá de la lluvia
+
+**Decisión del usuario (15 dic):** el motor no solo reacciona a la lluvia. Recomienda **subir o bajar** el pago ante cualquier desbalance entre pedidos y repartidores, con la misma fórmula de X a Y y el mismo objetivo (ratio 1.2).
+
+**Evidencia en el histórico, en seco:**
+- En hora pico, con 15 % menos repartidores que la base, se satura el 90 % de las horas.
+- Con 15 % más pedidos, el 100 %.
+- Hubo 662 horas-zona pagando un extra mayor a 5 MXN con ratio < 0.9.
+- k vale lo mismo en seco (0.030) que con lluvia (0.028).
+
+### Cuatro disparadores
+
+| # | Disparador | Datos que usa | Anticipación | Mensaje |
+|---|---|---|---|---|
+| 1 | **Lluvia pronosticada** (existente) | Open-Meteo + tablas del Módulo 1 | 1–3 h (pre-alerta a 3 h) | "SUBIR de X a Y desde las HH" |
+| 2 | **Hora pico sin recargo** | Horario pico + tarifa vigente | Conocida de antemano | Ver nota sobre fatiga |
+| 3 | **Desvío ahora:** menos repartidores o más pedidos de lo esperado para la zona y hora | Estado observado: repartidores, pedidos, tarifa | Ninguna: reacciona en la hora | "SUBIR de X a Y ya" |
+| 4 | **Bajar:** la condición terminó o sobra flota pagando extra | Tarifa vigente + ratio proyectado a tarifa base | Desde la hora en que deja de hacer falta | "BAJAR de Y a X desde las HH · ahorro ~N MXN/h" |
+
+### Reglas
+
+- **Ratio proyectado de la hora en curso** (disparadores 3 y 4): pedidos observados ÷ repartidores observados.
+- **Horas siguientes:** vuelven a la base más el efecto de la lluvia. En el dataset, el desvío de flota de una hora no predice el de la siguiente (correlación 0.0), así que no se extrapola. Se declara.
+- **Y con estado observado:** repartidores necesarios = pedidos ÷ 1.2. El extra se expresa en fracción de la flota base y se divide entre k. El tope de 97 MXN y el mínimo de X + 5 no cambian.
+- **Bajar:** se dispara si la tarifa vigente supera la base en ≥ 5 MXN **y** el ratio proyectado a tarifa base es ≤ 1.2. Entonces recomienda el menor pago que mantiene el ratio ≤ 1.2, que suele ser la tarifa base. El ahorro estimado es (pago vigente − pago nuevo) × pedidos proyectados.
+
+### Anti-fatiga del disparador 2
+
+Si se avisara cada hora pico sin recargo, serían hasta 14 zonas × 6 horas al día. Por eso:
+- En operación real, el disparador 2 va en **un solo mensaje de planificación del día**, enviado a la hora que se configure (por defecto, 09:00), con las zonas y horas pico a tarifa base y el monto sugerido.
+- En la simulación aparece cuando el presentador o un participante "quita el recargo" de una zona.
+
+### Tarifa vigente
+
+El sistema real no la conoce (limitación declarada, anexo B). Entra de tres formas:
+- por un archivo o parámetro opcional (`--tarifa-vigente`);
+- por el estado del simulador;
+- si no hay dato, el motor supone la tarifa base y los disparadores 2 y 4 no se emiten. Solo se emite el plan del día.
+
+### Memoria
+
+La clave de deduplicación pasa a ser **(zona, disparador)**. Subir y bajar no se suprimen entre sí. Una orden "bajar" cierra el evento de "subir" de esa zona.
+
+### Compatibilidad con el caso
+
+- La salida 2c (`motor.py --escenario frente_sur`) no cambia.
+- Los disparadores 1 a 4 se agregan como `tipo_alerta`.
+- El mensaje de Telegram mantiene el formato de 6 líneas. Solo cambian el ícono y el verbo de la acción (SUBIR / BAJAR).
+
+### Validación ampliada (`backtest.py`)
+
+Se mide cada disparador sobre el histórico:
+1. **Disparador 2:** % de horas pico a tarifa base con ratio > 1.2 o > 1.8, frente a las mismas horas con recargo.
+2. **Disparador 3:** sobre horas observadas. **No es una predicción**, porque usa el dato de la misma hora. Se reporta como monitoreo: qué % de las horas con desvío terminó saturado.
+3. **Disparador 4:** horas con extra y sin necesidad, el ahorro estimado y cuántas se habrían saturado al bajar, según k.
+
+El contradictor revisa que ninguna cifra se presente como predicción cuando no lo es.
+
+### Tiempo de entrega
+
+No se modela:
+- no está en el dataset, que es horario;
+- ya está dentro del ratio: 1.2 pedidos por repartidor por hora son ~50 min por pedido;
+- el margen de 30 min ("programar antes de") cubre la conexión.
+
+En el simulador se muestra una **espera estimada** derivada del ratio, marcada como supuesto visual: 25 min × max(1, ratio ÷ 1.2). No entra en ninguna decisión.
+
+### En el simulador
+
+Por zona se pueden mover:
+- lluvia a +1, +2 y +3 h;
+- **repartidores** (−50 % a +30 %);
+- **pedidos** (−30 % a +50 %);
+- **recargo** (quitar o poner).
+
+El mundo genera la hora observada con esos cambios y el motor reacciona con los disparadores 3 y 4. Por eso las notificaciones tienen sentido aunque no llueva.
+
 ## 6. Pruebas
 
 Todas corren sin red:
@@ -260,6 +337,7 @@ Todas corren sin red:
 
 ## 9. Orden de construcción
 
+0. **Motor de balance** en el Módulo 2 (disparadores 2–4, memoria por disparador, backtest ampliado) y el mensaje SUBIR/BAJAR en el Módulo 3, con pruebas. Después, revisión del contradictor y del validador de cumplimiento.
 1. Núcleo: mundo, simulación y aprendizaje, con pruebas.
 2. Servidor y panel básico.
 3. Bot con botones.
@@ -268,3 +346,4 @@ Todas corren sin red:
 6. Docker.
 7. Documentación, capturas y PDF.
 8. Ensayo de la demo completa con el grupo real, con confirmación del presentador antes del primer envío.
+9. Revisión final del contradictor y del validador de cumplimiento sobre todo el repositorio, la presentación y la demo.
