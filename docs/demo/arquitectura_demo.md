@@ -190,7 +190,7 @@ la ronda siguiente: el motor recibe las tablas del Módulo 1 con el Δ flota y e
   simulación completa y de Ciudad B. Las únicas excepciones son deliberadas: **"Enviar ejemplo a Telegram"** y **"Enviar con el clima REAL"** ejecutan el
   agente del Módulo 3 (tormenta simulada o clima de ahora) y, como cualquier corrida del agente, escriben en `logs/` y envían al grupo.
 
-## 7. Pruebas (`demo/tests`, 26, sin red)
+## 7. Pruebas (`demo/tests`, 30, sin red)
 
 | Área | Qué fija |
 |---|---|
@@ -199,6 +199,7 @@ la ronda siguiente: el motor recibe las tablas del Módulo 1 con el Δ flota y e
 | Decisiones | El pago cambia el resultado solo desde `aplicar_desde`; el contrafactual usa el mismo ruido; aprobar evita saturaciones con costo; un pronóstico que se cae no gasta |
 | Pagos | Un consolidado no paga pre-alertas; nunca hay dos pagos de la misma zona a la vez; el pago se renueva mientras sigue lloviendo |
 | Reglas de decisión | La primera pulsación gana; una zona asignada rechaza a otra persona; el reloj no espera: al pasar la hora (o con ⏭) lo pendiente queda como "no actuó" |
+| Demo guiada | La lluvia inyectada a +1 h se evalúa al momento; una tormenta de dos horas da un solo aviso; un pronóstico a 3 h que no llega solo vigila y no gasta; el resultado trae pedidos y repartidores con y sin la decisión |
 | Aprendizaje | Converge al valor del mundo; una tormenta larga no da confianza falsa; Δ zona solo aprende de horas sin pago y k solo de horas con pago, una vez por evento; el motor recibe lo aprendido sin mutar las tablas originales |
 | Ciudad B | Promedia muchas ciudades con banda p10–p90; el a priori ayuda en la parecida; en la distinta, los datos propios lo corrigen y el arranque deja de importar; "desde cuándo gana" excluye la tormenta 0 y los cruces que se revierten |
 | Bot | Tarjetas con botones (3 + consolidado); una sola aprobación; edición de la tarjeta; el token no aparece en lo enviado; una tarjeta de una sesión anterior no decide |

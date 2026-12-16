@@ -66,7 +66,7 @@ pip install -r requirements.txt
 # 2. ETL: genera modulo1_diagnostico/data/processed/ desde data/raw/
 python modulo1_diagnostico/src/etl.py
 
-# 3. Tests (80: 54 de los módulos + 26 de la demo adicional)
+# 3. Tests (84: 54 de los módulos + 30 de la demo adicional)
 python -m pytest -q
 
 # 4. Análisis: abrir los notebooks en orden (o ejecutarlos completos desde la terminal)
@@ -99,16 +99,19 @@ python modulo3_agente_telegram/agente.py --resumen-diario 2024-03-08      # bonu
    ```
 3. Sin key, o si la API falla, el agente envía la alerta redactada con plantilla (`--sin-llm` fuerza ese modo).
 
-Variables de entorno (módulos 2 y 3): copiar `.env.example` a `.env` y completar.
+Variables de entorno (módulos 2 y 3): copiar `.env.example` a `.env` y completar. Crear el bot y obtener el `chat_id` toma 2 minutos: [Bot de Telegram para la demo](modulo3_agente_telegram/README.md#bot-de-telegram-para-la-demo-2-minutos).
 
 ### Demo en vivo (adicional, no es parte de los entregables)
 
 Un simulador donde cualquiera decide sobre las zonas durante una tarde de lluvia simulada, desde un panel web o con botones
 en Telegram, y ve qué pasó con su decisión frente a no actuar. Usa el motor y el agente tal como se entregan.
 
+La pestaña **Demo guiada** recorre la respuesta al caso en una zona y tres clics: lanzar una tormenta, aprobar el pago y
+avanzar la hora. Muestra la balanza de pedidos frente a la capacidad de la flota y el ratio con la decisión y sin ella.
+
 ```bash
 python demo/servidor.py                 # http://127.0.0.1:8080
-python demo/servidor.py --telegram      # además, tarjetas con botones en el grupo de TELEGRAM_CHAT_ID
+python demo/servidor.py --telegram --escenario libre   # la de la presentación: ciudad seca y tarjetas con botones en el grupo
 docker compose up --build               # lo mismo sin instalar Python
 ```
 

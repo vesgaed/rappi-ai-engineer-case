@@ -85,7 +85,7 @@ Escenarios: `tormenta_pico`, `frente_sur` (las tres primeras horas son las del M
 ## Pruebas
 
 ```bash
-python -m pytest -q demo/tests        # 26 pruebas sin red: mundo, decisiones, pagos, aprendizaje, Ciudad B, bot, servidor, aislamiento
+python -m pytest -q demo/tests        # 30 pruebas sin red: mundo, decisiones, pagos, aprendizaje, Ciudad B, bot, servidor, demo guiada, aislamiento
 ```
 
 ## Problemas comunes
