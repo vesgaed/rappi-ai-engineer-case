@@ -100,7 +100,7 @@ def test_ratio_agregado_no_es_promedio_de_ratios():
 
 
 def test_pedidos_en_riesgo_y_deficit():
-    df = pd.DataFrame({"orders": [100, 10], "connected_rt": [50, 20], "precipitation_mm": [0, 0]})
+    df = pd.DataFrame({"orders": [100, 10], "connected_rt": [50, 20], "precipitation_mm": [0, 0], "hour": [13, 3]})
     df = metricas.agregar_metricas(df)
     assert df["pedidos_en_riesgo"].tolist() == [40, 0]
     assert df["deficit_rt"].iloc[0] == pytest.approx(100 / 1.2 - 50)
@@ -125,7 +125,7 @@ def test_tablas_insights_existen_y_sin_nulos():
     insights_dir = modulo_dir / "data" / "insights"
     esperados = {
         "base_operativa_zona_hora.csv": 672,
-        "efecto_lluvia_zona_bin.csv": 70,
+        "efecto_lluvia_bin.csv": 5,
         "sensibilidad_zona.csv": 14,
         "respuesta_earnings.csv": 14,
     }
@@ -135,7 +135,8 @@ def test_tablas_insights_existen_y_sin_nulos():
         df = pd.read_csv(ruta)
         assert len(df) == filas
         assert df.isna().sum().sum() == 0
-        assert df["zone"].nunique() == 14
+        if "zone" in df:
+            assert df["zone"].nunique() == 14
 
 
 def test_niveles_sensibilidad_coherentes():
@@ -144,7 +145,24 @@ def test_niveles_sensibilidad_coherentes():
     resp = pd.read_csv(insights_dir / "respuesta_earnings.csv").set_index("zone")
     assert sens.loc["Santiago", "nivel_sensibilidad"] == "Crítica"
     assert sens.loc["Carretera Nacional", "nivel_sensibilidad"] == "Crítica"
-    assert (resp["earnings_recomendado"] > resp["earnings_ref_pico"]).all()
+    assert (resp["earnings_recomendado"] > resp["tarifa_base_pico"]).all()
+    assert (resp["earnings_recomendado"] <= 97).all()       # nunca más que el máximo pagado en el mes
+
+
+def test_base_comparable_usa_tarifa_base():
+    """Las tormentas sin bono se pagaron a tarifa base: la base de repartidores debe excluir el recargo."""
+    df = pd.DataFrame({
+        "zone": ["Z"] * 4, "hour": [12] * 4, "day_type": ["Semana laboral"] * 4,
+        "precipitation_mm": [0, 0, 0, 5.0],
+        "earnings": [54.0, 72.0, 56.0, 56.0],
+        "orders": [24, 24, 24, 29], "connected_rt": [14, 22, 14, 11],
+    })
+    df["ratio"] = df["orders"] / df["connected_rt"]
+    out = metricas.agregar_base_comparable(df)
+    assert out["rt_base"].iloc[0] == pytest.approx(14)        # sin la hora con recargo (22 RT)
+    assert out["tarifa_base"].iloc[0] == pytest.approx(55)
+    assert out["d_rt"].iloc[3] == pytest.approx(11 / 14 - 1)
+    assert out["pedidos_base"].iloc[0] == pytest.approx(24)   # la demanda sí usa todas las horas secas
 
 
 def test_figuras_modulo1_generadas():
