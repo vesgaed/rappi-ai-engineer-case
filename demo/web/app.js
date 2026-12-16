@@ -423,7 +423,7 @@ function pintarBalanza(e, d) {
   if (!bloques.length) { cont.append(el("p", { class: "vacio" }, "Sin datos todavía.")); return; }
   const max = Math.max(...bloques.flatMap((b) => [b.pedidos, ...b.caps.map((c) => c[1] * 1.2)])) * 1.05;
   for (const b of bloques) {
-    const div = el("div", { class: "bal-bloque" }, el("h4", {}, b.titulo), filaBalanza("Pedidos", b.pedidos, max, "b-pedidos"));
+    const div = el("div", { class: "bal-bloque" }, el("h3", {}, b.titulo), filaBalanza("Pedidos", b.pedidos, max, "b-pedidos"));
     for (const [etq, rep, clase] of b.caps) div.append(filaBalanza(`${etq}: capacidad sana`, rep * 1.2, max, clase));
     for (const [etq, rep] of b.caps) div.append(notaCapacidad(b.pedidos, rep, etq));
     cont.append(div);

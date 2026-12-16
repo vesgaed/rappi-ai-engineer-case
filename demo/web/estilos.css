@@ -115,9 +115,9 @@ button.paso { font-weight: bold; border-color: var(--tinta); }
 .gd-msg.error { color: var(--riesgo); font-weight: bold; }
 .guia-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1000px) { .guia-grid { grid-template-columns: 1fr; } }
-.gd-titulo { margin-top: 0; font-size: 16px; }
+.gd-titulo { margin: 0 0 8px; font-size: 16px; }
 .bal-bloque { margin-bottom: 12px; }
-.bal-bloque h4 { margin: 0 0 4px; font-size: 14px; color: var(--tinta-2); }
+.bal-bloque h3 { margin: 0 0 4px; font-size: 14px; color: var(--tinta-2); }
 .bal-fila { display: grid; grid-template-columns: 210px 1fr 54px; gap: 8px; align-items: center; margin: 3px 0; font-size: 14px; }
 .bal-barra { height: 16px; border-radius: 4px; background: #eef1f5; overflow: hidden; }
 .bal-barra i { display: block; height: 100%; border-radius: 4px; }
