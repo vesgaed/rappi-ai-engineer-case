@@ -227,7 +227,9 @@ El panel abre en la pestaña **Simulación**. Arriba, siempre visible, un **"Có
 - **Tope de gasto del LLM:** máximo 30 redacciones por sesión (~$0.10 con Sonnet). Después se usa plantilla y se avisa.
 - **Respuestas HTML.** El HTML escapa todo texto que venga de participantes, como sus nombres.
 
-## 5bis. Motor de balance: subir y bajar, no solo con lluvia
+## 5bis. Motor de balance: subir y bajar, no solo con lluvia (adicional del simulador)
+
+> **Decisión del usuario (16 dic): el Módulo 2 entregado queda como lo pide el enunciado:** alertas por clima (2a, 2b, 2c). El motor de balance **no entra al Módulo 2**. Vive en `demo/` como un adicional del simulador, para responder en el Q&A "¿y si no llueve?". Todo lo de esta sección aplica solo al simulador.
 
 **Decisión del usuario (15 dic):** el motor no se limita a la lluvia. Recomienda **subir o bajar** el pago ante desbalances entre pedidos y repartidores, con la misma fórmula de X a Y y el mismo objetivo (ratio 1.2).
 
@@ -235,9 +237,9 @@ El panel abre en la pestaña **Simulación**. Arriba, siempre visible, un **"Có
 
 | # | Disparador | Datos que usa | ¿Existe en la operación real? | Dónde vive |
 |---|---|---|---|---|
-| 1 | **Lluvia pronosticada** (existente, salida 2c fija por prueba) | Open-Meteo + tablas del Módulo 1 | Sí | Módulo 2 |
-| 2 | **Plan del día: horas pico que quedarían a tarifa base** | Horario pico + ratio pico histórico por zona | Sí: todo se conoce de antemano | Módulo 2 (un mensaje diario) |
-| 4 | **Volver a la base** cuando termina una lluvia que el propio motor alertó | La recomendación que el propio sistema emitió + pronóstico | Sí: el sistema conoce su propia recomendación | Módulo 2 |
+| 1 | **Lluvia pronosticada** (existente, salida 2c fija por prueba) | Open-Meteo + tablas del Módulo 1 | Sí | Módulo 2 (sin cambios) |
+| 2 | **Plan del día: horas pico que quedarían a tarifa base** | Horario pico + ratio pico histórico por zona | Sí: todo se conoce de antemano | Simulador (en el Módulo 1 queda como recomendación de P4/P5) |
+| 4 | **Volver a la base** cuando termina una lluvia que el propio motor alertó | La recomendación que el propio sistema emitió + pronóstico | Sí: el sistema conoce su propia recomendación | Simulador (siguiente paso declarado) |
 | 3 | **Desvío observado** (menos repartidores o más pedidos de lo esperado ahora) | Repartidores y pedidos de la hora en curso | **No:** requiere datos de operación en vivo, que el caso no entrega | **Solo simulador**, rotulado "monitoreo · requiere datos en vivo" |
 
 ### Por qué el 3 queda fuera del motor evaluado
@@ -259,10 +261,10 @@ En el simulador sirve para mostrar cómo se integraría en producción una seña
 
 - La salida 2c no cambia: `test_salida_2c_fija` la protege.
 - El mensaje de Telegram mantiene sus 6 líneas; solo cambian el ícono y el verbo (SUBIR / BAJAR).
-- La justificación de 1 página gana **un párrafo**. El detalle va en un anexo (`modulo2_motor_alertas/anexo_motor_balance.md`).
+- La justificación de 1 página **no cambia**. El motor de balance se documenta en `docs/demo/arquitectura_demo.md`.
 - **Fatiga de alertas:** el disparador 2 son 1 mensaje al día. El 4 cierra eventos que ya existían, así que no suma alertas nuevas de riesgo.
 
-### Validación ampliada (`backtest.py`)
+### Validación (`demo/`, no `backtest.py`)
 
 - **Disparador 2:** % de horas pico a tarifa base con ratio > 1.2 y > 1.8, frente a las mismas horas con recargo, con su n.
 - **Disparador 4:** en las horas posteriores a cada evento alertado, cuántas habrían quedado > 1.2 o > 1.8 al bajar, según k, y el ahorro total.
@@ -329,7 +331,7 @@ Todas corren sin red:
 
 ## 9. Orden de construcción
 
-0. **Motor de balance** en el Módulo 2 (disparadores 2 y 4, estado único por zona, backtest ampliado, anexo) y el mensaje SUBIR/BAJAR en el Módulo 3, con pruebas; la salida 2c debe seguir idéntica. Después, revisión del contradictor y del validador de cumplimiento.
+0. *(Cancelado por decisión del usuario: el Módulo 2 no se amplía. El motor de balance se construye dentro del simulador, en el paso 1.)*
 1. Núcleo: mundo, simulación y aprendizaje, con pruebas.
 2. Servidor y panel básico.
 3. Bot con botones.
