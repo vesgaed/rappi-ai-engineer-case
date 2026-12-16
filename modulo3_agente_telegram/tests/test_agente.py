@@ -41,7 +41,7 @@ ALERTA = {
     "ratio_con_accion": 1.2,
     "pedidos_proyectados": 9.0,
     "pedidos_en_riesgo_proy": 3.0,
-    "earnings_actual_mxn": 53,
+    "earnings_actual_mxn": 55,
     "earnings_recomendado_mxn": 62,
     "y_con_tope": False,
     "zonas_secundarias": ["Carretera Nacional", "Santa Catarina"],
@@ -97,7 +97,7 @@ def test_mensaje_tiene_los_cinco_elementos_del_caso_y_cifras_del_motor():
     texto = prompts.renderizar_mensaje(ALERTA, prompts.frases_plantilla(ALERTA, REF), REF)
     assert texto.splitlines()[0] == "⚠️ SANTIAGO · Riesgo ALTO"                 # zona y nivel
     assert "📉 En lluvias parecidas" in texto                                  # qué se espera (histórico)
-    assert "SUBIR earnings de 53 a 62 MXN desde las 16:00" in texto            # acción con número
+    assert "SUBIR earnings de 55 a 62 MXN desde las 16:00" in texto            # acción con número
     assert "programar antes de las 15:30" in texto                             # ventana para actuar
     assert "Vigilar: Carretera Nacional, Santa Catarina" in texto              # zonas secundarias
     palabras = [w for w in texto.split() if any(c.isalnum() for c in w)]
@@ -109,7 +109,7 @@ def test_pago_rige_desde_la_hora_de_riesgo_y_pre_alerta_no_gasta():
     en_curso = dict(ALERTA, aplicar_desde="2026-12-15 15:00")
     assert "62 MXN ya, antes de las 15:30" in prompts.renderizar_mensaje(en_curso, prompts.frases_plantilla(en_curso, REF), REF)
     pre = prompts.renderizar_mensaje(PRE_ALERTA, prompts.frases_plantilla(PRE_ALERTA, REF), REF)
-    assert "NO subir aún: mantener 53 MXN. Si a las 16:00 sigue el pronóstico, subir a 62 MXN" in pre
+    assert "NO subir aún: mantener 55 MXN. Si a las 16:00 sigue el pronóstico, subir a 62 MXN" in pre
 
 
 def test_simulacion_se_etiqueta_y_zona_con_guion_bajo_se_limpia():

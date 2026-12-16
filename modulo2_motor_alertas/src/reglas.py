@@ -240,7 +240,9 @@ def elegir_objetivo(proyecciones: list[dict]) -> dict | None:
             ventana_accion = f"desde las {primera['hora']:02d}:00 (programarlo en los próximos 30 min)"
         return {"proy": objetivo, "tipo": "ACCION_INMEDIATA", "ventana_texto": ventana,
                 "ventana_accion": ventana_accion, "lluvia": lluvia,
-                "aplicar_desde": primera["timestamp"].strftime("%Y-%m-%d %H:%M")}
+                "aplicar_desde": primera["timestamp"].strftime("%Y-%m-%d %H:%M"),
+                # X es la tarifa vigente cuando empieza el pago, no la de la hora más crítica.
+                "x_desde": primera["earnings_actual_mxn"]}
     t3 = [p for p in proyecciones if p["horizonte_h"] == 3 and p["dispara"]]
     if t3:
         p = t3[0]
@@ -253,7 +255,9 @@ def elegir_objetivo(proyecciones: list[dict]) -> dict | None:
 def construir_alerta(zona: str, eleccion: dict, secundarias: list[str]) -> dict:
     """Arma el diccionario de alerta que consumen la deduplicación y el agente."""
     p = eleccion["proy"]
-    x, y = p["earnings_actual_mxn"], p["earnings_recomendado_mxn"]
+    # Y se calcula con la hora más crítica; X es la tarifa de la hora desde la que rige el pago.
+    x = eleccion.get("x_desde", p["earnings_actual_mxn"])
+    y = int(min(EARNINGS_MAX_MXN, max(p["earnings_recomendado_mxn"], x + PRIMA_MIN_MXN)))
     if eleccion["tipo"] == "ACCION_INMEDIATA":
         accion = f"subir earnings de {x} a {y} MXN {eleccion['ventana_accion']}"
     else:
@@ -280,7 +284,7 @@ def construir_alerta(zona: str, eleccion: dict, secundarias: list[str]) -> dict:
         "earnings_actual_mxn": x,
         "earnings_recomendado_mxn": y,
         "y_con_tope": p["y_con_tope"],
-        "prima_mxn": p["prima_mxn"],
+        "prima_mxn": float(y - x),
         "accion_recomendada": accion,
         "ventana_accion": eleccion["ventana_accion"],
         "aplicar_desde": eleccion["aplicar_desde"],

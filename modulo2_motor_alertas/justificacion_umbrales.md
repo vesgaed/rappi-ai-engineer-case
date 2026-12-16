@@ -101,6 +101,6 @@ Cada decisión queda registrada en `logs/motor_alertas.jsonl`.
 Zona: Santiago
 Precipitación esperada: 7.2 mm/hr en las próximas 2 horas
 Riesgo: ALTO (ratio proyectado ~1.7 basado en histórico)
-Acción recomendada: subir earnings de 53 a 62 MXN desde las 16:00 (programarlo en los próximos 30 min)
+Acción recomendada: subir earnings de 55 a 62 MXN desde las 16:00 (programarlo en los próximos 30 min)
 Zonas secundarias a monitorear: Carretera Nacional, Santa Catarina
 ```

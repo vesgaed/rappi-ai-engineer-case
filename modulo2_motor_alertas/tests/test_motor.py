@@ -263,6 +263,22 @@ def test_formula_independiente_coincide_con_el_motor():
     assert alerta["earnings_recomendado_mxn"] == round(y)
 
 
+def test_x_es_la_tarifa_de_la_hora_en_que_empieza_el_pago():
+    """El mensaje dice "de X a Y desde las HH:00": X tiene que ser la tarifa vigente a esa hora,
+    no la de la hora más crítica que se usó para calcular Y."""
+    refs = reglas.cargar_referencias()
+    pron, ref = clima.obtener_pronostico_demo(escenario="frente_sur")
+    for alerta in reglas.evaluar_pronostico(pron, ref, refs):
+        if alerta["tipo_alerta"] != "ACCION_INMEDIATA":
+            continue
+        desde = pd.Timestamp(alerta["aplicar_desde"])
+        dia = pron.loc[pron["zone"] == alerta["zona"], "day_type"].iloc[0]
+        tarifa = refs.base_operativa.loc[(alerta["zona"], desde.hour, dia), "tarifa_base"]
+        assert alerta["earnings_actual_mxn"] == round(tarifa)
+        assert alerta["earnings_recomendado_mxn"] >= alerta["earnings_actual_mxn"] + reglas.PRIMA_MIN_MXN
+        assert alerta["prima_mxn"] == alerta["earnings_recomendado_mxn"] - alerta["earnings_actual_mxn"]
+
+
 def test_pago_con_tope_historico_y_ratio_con_accion():
     pron, ref = clima.obtener_pronostico_demo(escenario="tormenta_pico")
     alertas = reglas.evaluar_pronostico(pron, ref)
@@ -307,7 +323,7 @@ Alertas emitidas: 2
 Zona: Santiago
 Precipitación esperada: 7.2 mm/hr en las próximas 2 horas
 Riesgo: ALTO (ratio proyectado ~1.7 basado en histórico)
-Acción recomendada: subir earnings de 53 a 62 MXN desde las 16:00 (programarlo en los próximos 30 min)
+Acción recomendada: subir earnings de 55 a 62 MXN desde las 16:00 (programarlo en los próximos 30 min)
 Zonas secundarias a monitorear: Carretera Nacional, Santa Catarina
 ------------------------------------------------------------
 Zona: Carretera Nacional
